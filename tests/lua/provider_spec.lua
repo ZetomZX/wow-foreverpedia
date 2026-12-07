@@ -209,6 +209,32 @@ local outputRecipes = namespace.DataProvider:GetCraftRecipesForOutput(300)
 assert(#outputRecipes == 1)
 assert(outputRecipes[1].professionName == "Tailoring")
 assert(#outputRecipes[1].ingredients == 2)
+assert(outputRecipes[1].learnedStatus == "unknown")
+local originalUnitGUID = UnitGUID
+local recipeCharacter = "Player-1-00000001"
+UnitGUID = function() return recipeCharacter end
+assert(namespace.DataProvider:GetRecipeLearnedStatus(200) == "unknown")
+assert(namespace.DataProvider:ObserveRecipeLearnedStatus(200, true))
+assert(not namespace.DataProvider:ObserveRecipeLearnedStatus(200, true))
+namespace.RecipeData.ingredients[202] = { { 100, 1 } }
+namespace.RecipeData.outputs[300][2] = { 202, 197 }
+assert(namespace.DataProvider:ObserveRecipeLearnedStatus(202, false))
+local sameOutputRecipes = namespace.DataProvider:GetCraftRecipesForOutput(300)
+assert(#sameOutputRecipes == 2)
+assert(sameOutputRecipes[1].recipeID == 200)
+assert(sameOutputRecipes[1].learnedStatus == "learned")
+assert(sameOutputRecipes[2].recipeID == 202)
+assert(sameOutputRecipes[2].learnedStatus == "unlearned",
+    "learned status must stay attached to the recipe ID, not the output item")
+recipeCharacter = "Player-1-00000002"
+assert(namespace.DataProvider:GetRecipeLearnedStatus(200) == "unknown")
+assert(namespace.DataProvider:GetRecipeLearnedStatus(202) == "unknown")
+recipeCharacter = "Player-1-00000001"
+assert(namespace.DataProvider:GetRecipeLearnedStatus(200) == "learned")
+assert(namespace.DataProvider:GetRecipeLearnedStatus(202) == "unlearned")
+UnitGUID = originalUnitGUID
+table.remove(namespace.RecipeData.outputs[300])
+namespace.RecipeData.ingredients[202] = nil
 local craftUses = namespace.DataProvider:GetCraftUses(100)
 assert(#craftUses == 1)
 assert(craftUses[1].outputItemID == 300)

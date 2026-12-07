@@ -42,7 +42,28 @@ local namespace = {
     L = function(key) return key end,
     GetItemName = function(itemID) return "Item " .. itemID end,
     DataProvider = {
-        GetCraftRecipesForOutput = function() return {} end,
+        GetCraftRecipesForOutput = function(_, itemID)
+            if itemID == 500 then
+                return {
+                    {
+                        recipeID = 30, professionID = 197, professionName = "Tailoring",
+                        name = "First output recipe", learnedStatus = "learned",
+                        ingredients = { { itemID = 501, quantity = 1 } },
+                    },
+                    {
+                        recipeID = 31, professionID = 197, professionName = "Tailoring",
+                        name = "Second output recipe", learnedStatus = "unlearned",
+                        ingredients = { { itemID = 502, quantity = 2 } },
+                    },
+                }
+            end
+            return {}
+        end,
+        GetRecipeLearnedStatus = function(_, recipeID)
+            if recipeID == 30 then return "learned" end
+            if recipeID == 31 then return "unlearned" end
+            return "unknown"
+        end,
         GetCraftUses = function(_, itemID)
             return itemID == 11176 and uses or {}
         end,
@@ -79,4 +100,14 @@ assert(enchantGraph.nodes["0:recipe:13612"], "enchantment must have a recipe roo
 assert(enchantGraph.nodes["-1:2772"], "first enchantment ingredient must be visible")
 assert(enchantGraph.nodes["-1:10940"], "second enchantment ingredient must be visible")
 assert(#enchantGraph.edges == 2, "ingredients must connect to the enchantment root")
+
+local sameOutputGraph = craftTree:BuildGraph(500)
+local outputNode = sameOutputGraph.nodes["0:500"]
+assert(outputNode and #outputNode.recipes == 2,
+    "the output node must retain every recipe actually drawn for the item")
+assert(outputNode.recipes[1].recipeID == 30
+    and outputNode.recipes[1].learnedStatus == "learned")
+assert(outputNode.recipes[2].recipeID == 31
+    and outputNode.recipes[2].learnedStatus == "unlearned",
+    "same-output learned states must remain associated with their recipe IDs")
 

@@ -9,6 +9,10 @@ to switch the interface and every displayed/searchable item name between the
 pinned `ruRU` and `enUS` client indexes; changing the language reloads the UI.
 Recipe details show every ingredient; hold `Alt` and left-click an ingredient
 to open its own Foreverpedia page, then use the Back button to return.
+Recipe rows, details, and crafting-tree nodes also show whether the current
+character has learned each specific recipe. Foreverpedia refreshes this state
+from the character's own profession window and saves the last confirmed state
+per character and recipe. Linked professions do not replace saved statuses.
 
 The base release contains the lightweight `Foreverpedia` interface addon and
 the versioned `Foreverpedia_Data` static database addon. The data addon includes

@@ -366,7 +366,13 @@ end
 local recipeWindowOpen
 
 local function refreshRecipeView()
-    if ns.UI and ns.UI.frame and ns.UI.frame:IsShown() then ns.UI:Render() end
+    if ns.UI and ns.UI.frame and ns.UI.frame:IsShown() then
+        ns.UI:Render()
+        if ns.UI.detailSelection then ns.UI:RefreshDetails(true) end
+    end
+    if ns.CraftTree and ns.CraftTree.frame and ns.CraftTree.frame:IsShown() then
+        ns.CraftTree:Render()
+    end
 end
 
 local function queueRecipeScan()

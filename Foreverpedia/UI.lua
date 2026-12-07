@@ -52,6 +52,33 @@ local function kindLabel(kind)
     return KIND_LABELS[kind] and L(KIND_LABELS[kind]) or kind
 end
 
+local function recipeLearnedStatus(relation)
+    if relation and relation.recipeID and ns.DataProvider
+            and ns.DataProvider.GetRecipeLearnedStatus then
+        return ns.DataProvider:GetRecipeLearnedStatus(relation.recipeID)
+    end
+    return relation and relation.learnedStatus or "unknown"
+end
+
+local function recipeStatusText(relation)
+    local status = recipeLearnedStatus(relation)
+    if status == "learned" then return L("recipe_status_learned") end
+    if status == "unlearned" then return L("recipe_status_unlearned") end
+    return L("recipe_status_unknown")
+end
+
+local function recipeStatusColor(relation)
+    local status = recipeLearnedStatus(relation)
+    if status == "learned" then return 0.35, 0.90, 0.35 end
+    if status == "unlearned" then return 1.00, 0.48, 0.28 end
+    return COLORS.muted[1], COLORS.muted[2], COLORS.muted[3]
+end
+
+local function recipeDisplayName(relation)
+    return (relation.displayName or relation.name or L("recipe"))
+        .. "  •  " .. recipeStatusText(relation)
+end
+
 local USE_GROUPS = {
     { key = "profession", titleKey = "professions", kinds = { profession = true } },
     { key = "class_ability", titleKey = "class_abilities", kinds = { class_ability = true } },
@@ -1341,6 +1368,8 @@ function UI:ShowRecipeDetails(relation, preserveScroll)
             relation.requiredSkillRank)
     end
     self:DetailLine(professionText, "GameFontHighlightSmall", COLORS.muted, 4, 8)
+    self:DetailLine(L("recipe_status", recipeStatusText(relation)),
+        "GameFontHighlight", { recipeStatusColor(relation) }, 4, 8)
 
     local content = self.frame.details.content
     local tooltip = content.tooltip
@@ -1673,6 +1702,11 @@ local function showRelationTooltip(owner, relation, tooltipKind)
         GameTooltip:AddLine(L("class_ability_consumes", relation.quantity or 1),
             COLORS.normal[1], COLORS.normal[2], COLORS.normal[3])
     end
+    if tooltipKind == "spell" and relation.recipeID then
+        GameTooltip:AddLine(" ")
+        GameTooltip:AddLine(L("recipe_status", recipeStatusText(relation)),
+            recipeStatusColor(relation))
+    end
     if tooltipKind == "spell" and relation.outputItemID then
         GameTooltip:AddLine(" ")
         GameTooltip:AddLine(L("alt_result"),
@@ -1687,7 +1721,8 @@ function UI:AddInteractiveRelation(relation, indent, tooltipKind)
     button:SetWidth(content:GetWidth() - indent - 8)
     button:SetPoint("TOPLEFT", content, "TOPLEFT", indent, self.cursorY)
     button.fpGamepadRecipe = tooltipKind == "spell" and relation or nil
-    button.label:SetText(relation.displayName or relation.name or L("recipe"))
+    button.label:SetText(tooltipKind == "spell" and recipeDisplayName(relation)
+        or relation.displayName or relation.name or L("recipe"))
     button:SetScript("OnEnter", function(self)
         showRelationTooltip(self, relation, tooltipKind)
     end)
@@ -1731,7 +1766,9 @@ end
 function UI:AddSourceRelation(relation, indent, locationInHeader)
     indent = indent or 26
     local text
-    if relation.kind == "drop" or relation.kind == "pickpocket" then
+    if relation.recipeID then
+        text = recipeDisplayName(relation)
+    elseif relation.kind == "drop" or relation.kind == "pickpocket" then
         text = L("drop_row",
             relation.name or L("source_unknown"), relation.chance or L("unknown_chance"))
         if not locationInHeader then
@@ -1751,9 +1788,14 @@ function UI:AddSourceRelation(relation, indent, locationInHeader)
     local button = self:AcquireRelationButton()
     button:SetWidth(content:GetWidth() - indent - 8)
     button:SetPoint("TOPLEFT", content, "TOPLEFT", indent, self.cursorY)
+    button.fpGamepadRecipe = relation.recipeID and relation or nil
     button.label:SetText(text)
-    button:SetScript("OnEnter", nil)
-    button:SetScript("OnLeave", nil)
+    button:SetScript("OnEnter", relation.recipeID and function(self)
+        showRelationTooltip(self, relation, "spell")
+    end or nil)
+    button:SetScript("OnLeave", relation.recipeID and function()
+        GameTooltip:Hide()
+    end or nil)
     button:SetScript("OnClick", function()
         UI:ShowSourceDetails(relation)
     end)

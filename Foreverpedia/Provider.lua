@@ -319,6 +319,7 @@ local function recipeRelation(recipeID, professionID, outputItemID, catalog)
         outputQuantity = observed and observed.outputQuantity or nil,
         observedRecipe = observed ~= nil,
         observedBuild = observed and observed.clientBuild or nil,
+        learnedStatus = Provider:GetRecipeLearnedStatus(recipeID),
     }
     local requirement = ns.RecipeData and ns.RecipeData.requirements
         and ns.RecipeData.requirements[recipeID]

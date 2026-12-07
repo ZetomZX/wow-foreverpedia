@@ -59,6 +59,70 @@ end
 
 local setButtonEnabled = ns.Util.SetButtonEnabled
 
+local function recipeLearnedStatus(recipe)
+    if recipe and recipe.recipeID and ns.DataProvider
+            and ns.DataProvider.GetRecipeLearnedStatus then
+        return ns.DataProvider:GetRecipeLearnedStatus(recipe.recipeID)
+    end
+    return recipe and recipe.learnedStatus or "unknown"
+end
+
+local function recipeStatusText(recipe)
+    local status = recipeLearnedStatus(recipe)
+    if status == "learned" then return L("recipe_status_learned") end
+    if status == "unlearned" then return L("recipe_status_unlearned") end
+    return L("recipe_status_unknown")
+end
+
+local function recipeStatusColor(recipe)
+    local status = recipeLearnedStatus(recipe)
+    if status == "learned" then return 0.35, 0.90, 0.35 end
+    if status == "unlearned" then return 1.00, 0.48, 0.28 end
+    return 0.62, 0.59, 0.53
+end
+
+local function addNodeRecipe(node, recipe)
+    if not (node and recipe and recipe.recipeID) then return end
+    node.recipes = node.recipes or {}
+    node.recipeKeys = node.recipeKeys or {}
+    if node.recipeKeys[recipe.recipeID] then return end
+    node.recipeKeys[recipe.recipeID] = true
+    node.recipes[#node.recipes + 1] = recipe
+    if #node.recipes == 1 then
+        node.professionID = recipe.professionID
+        node.professionName = recipe.professionName
+        node.professionIcon = recipe.professionIcon
+        node.recipeName = recipe.name
+    end
+end
+
+local function recipeStatusSummary(recipes)
+    if not recipes or #recipes == 0 then return nil end
+    if #recipes == 1 then return recipeStatusText(recipes[1]) end
+    local learned, unlearned, unknown = 0, 0, 0
+    for _, recipe in ipairs(recipes) do
+        local status = recipeLearnedStatus(recipe)
+        if status == "learned" then
+            learned = learned + 1
+        elseif status == "unlearned" then
+            unlearned = unlearned + 1
+        else
+            unknown = unknown + 1
+        end
+    end
+    return L("recipe_status_summary", learned, unlearned, unknown)
+end
+
+local function addRecipeStatusTooltipLines(recipes)
+    if not recipes or #recipes == 0 then return end
+    GameTooltip:AddLine(" ")
+    for _, recipe in ipairs(recipes) do
+        GameTooltip:AddLine(L("recipe_status_recipe",
+            recipe.name or L("recipe"), recipe.recipeID, recipeStatusText(recipe)),
+            recipeStatusColor(recipe))
+    end
+end
+
 local function graphNode(graph, itemID, level)
     local key = tostring(level) .. ":" .. tostring(itemID)
     local existing = graph.nodes[key]
@@ -150,6 +214,7 @@ local function recipeGraphNode(graph, recipe, level)
         professionIcon = recipe.professionIcon,
         sourceLabels = {},
     }
+    addNodeRecipe(node, recipe)
     graph.nodes[key] = node
     graph.levels[level][#graph.levels[level] + 1] = node
     graph.minimumLevel = math.min(graph.minimumLevel, level)
@@ -308,6 +373,7 @@ function CraftTree:IsRecipeAvailable(recipe)
 end
 
 function CraftTree:ExpandRecipeInputs(graph, target, recipe, level, remaining, path)
+    addNodeRecipe(target, recipe)
     local ingredients = recipe.ingredients or {}
     if #ingredients > MAX_INGREDIENTS_PER_RECIPE then
         graph.hiddenNodes = graph.hiddenNodes + #ingredients - MAX_INGREDIENTS_PER_RECIPE
@@ -390,6 +456,7 @@ function CraftTree:BuildGraph(centerItemID)
         for recipeIndex = 1, math.min(#recipes, MAX_RECIPES_PER_ITEM) do
             local recipe = recipes[recipeIndex]
             local target = graphNode(graph, itemID, level)
+            addNodeRecipe(target, recipe)
             local ingredients = recipe.ingredients or {}
             if #ingredients > MAX_INGREDIENTS_PER_RECIPE then
                 graph.hiddenNodes = graph.hiddenNodes
@@ -454,6 +521,7 @@ function CraftTree:BuildGraph(centerItemID)
             local target = outputID and outputID ~= 0
                 and graphNode(graph, outputID, level + 1)
                 or recipeGraphNode(graph, recipe, level + 1)
+            addNodeRecipe(target, recipe)
             graphEdge(graph, source, target, recipe, recipe.quantity)
             if target and outputID and outputID ~= 0 and not path[outputID] then
                 local nextPath = copyPath(path)
@@ -743,6 +811,13 @@ function CraftTree:AcquireNode()
 
     name:SetPoint("BOTTOMRIGHT", button, "BOTTOMRIGHT", -28, 7)
 
+    local status = button:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    status:SetPoint("BOTTOMLEFT", button, "BOTTOMLEFT", 9, 7)
+    status:SetPoint("BOTTOMRIGHT", button, "BOTTOMRIGHT", -7, 7)
+    status:SetJustifyH("CENTER")
+    status:SetWordWrap(false)
+    status:Hide()
+
     local cornerIcons = {}
     for iconIndex = 1, 4 do
         local cornerIcon = button:CreateTexture(nil, "OVERLAY")
@@ -755,6 +830,7 @@ function CraftTree:AcquireNode()
 
     button.icon = icon
     button.name = name
+    button.status = status
     button.cornerIcons = cornerIcons
     button:SetScript("OnEnter", function(self)
         if self.recipeID and not self.itemID then
@@ -764,6 +840,7 @@ function CraftTree:AcquireNode()
             else
                 GameTooltip:AddLine(self.name:GetText() or L("recipe"))
             end
+            addRecipeStatusTooltipLines(self.recipes)
             GameTooltip:Show()
             return
         end
@@ -781,6 +858,7 @@ function CraftTree:AcquireNode()
                 GameTooltip:AddLine(L("additional_recipes", self.alternativeRecipes),
                     0.70, 0.66, 0.57)
             end
+            addRecipeStatusTooltipLines(self.recipes)
             if not (ns.Gamepad and ns.Gamepad:IsLayoutActive()) then
                 GameTooltip:AddLine(L("tree_center"), 0.95, 0.72, 0.27)
                 GameTooltip:AddLine(L("tree_open"), 0.70, 0.66, 0.57)
@@ -1039,8 +1117,25 @@ function CraftTree:Render()
             button:SetPoint("TOPLEFT", canvas, "TOPLEFT", node.x, -node.y)
             button.itemID = node.itemID
             button.recipeID = node.recipeID
+            button.recipes = node.recipes
             button.icon:SetTexture(node.icon or (node.itemID and itemIcon(node.itemID)) or 134400)
             button.name:SetText(node.name)
+            button.name:ClearAllPoints()
+            button.name:SetPoint("TOPLEFT", button.icon, "TOPRIGHT", 8, -1)
+            local statusText = recipeStatusSummary(node.recipes)
+            if statusText then
+                button.name:SetPoint("BOTTOMRIGHT", button, "BOTTOMRIGHT", -28, 19)
+                button.status:SetText(statusText)
+                if #(node.recipes or {}) == 1 then
+                    button.status:SetTextColor(recipeStatusColor(node.recipes[1]))
+                else
+                    button.status:SetTextColor(0.82, 0.74, 0.58)
+                end
+                button.status:Show()
+            else
+                button.name:SetPoint("BOTTOMRIGHT", button, "BOTTOMRIGHT", -28, 7)
+                button.status:Hide()
+            end
             for iconIndex, texture in ipairs(button.cornerIcons) do
                 local cornerIcon = iconIndex == 1 and (node.professionIcon or node.sourceIcon)
                 if cornerIcon then

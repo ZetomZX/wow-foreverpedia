@@ -23,6 +23,9 @@ and the project uses semantic version numbers for public releases.
   hiding recipes without a recorded acquisition method, and recipe-item filters
   for open-world drops, dungeon drops, vendors, and quests.
 - Added green recipe-list frames for confirmed learned recipes.
+- Recipe lists, details, and crafting-tree nodes distinguish recipes the
+  current character has learned, has not learned, or cannot yet confirm.
+  Recipes with the same output retain separate statuses.
 
 ### Changed
 
