@@ -118,6 +118,7 @@ class RuntimeModuleTests(unittest.TestCase):
             "Provider.lua",
             "ObservationCollector.lua",
             "CraftTree.lua",
+            "ProfessionCatalog.lua",
             "UI.lua",
             "Gamepad.lua",
             "GamepadNavigation.lua",

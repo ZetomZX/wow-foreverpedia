@@ -98,6 +98,10 @@ local function scrollFrameFor(control)
     local frame = ns.UI and ns.UI.frame
     if not frame or not control then return nil end
     local zone = control.fpGamepadZone
+    if ns.UI.section == "professions" then
+        if zone == "details" then return ns.ProfessionCatalog.detailScroll end
+        return nil
+    end
     if zone == "list" then return frame.scroll end
     if zone == "details" then return frame.details and frame.details.scroll end
     if zone == "tree" and ns.CraftTree and ns.CraftTree.frame then
@@ -213,6 +217,13 @@ local function moveVertical(delta)
     if not currentControl then return end
     local zone = currentControl.fpGamepadZone
     if moveWithinZone(zone, delta) then return end
+    if zone == "details" and ns.UI.section == "professions" then
+        local scroll = ns.ProfessionCatalog.detailScroll
+        local offset = scroll:GetVerticalScroll()
+        scroll:SetVerticalScroll(math.max(0,
+            math.min(scroll:GetVerticalScrollRange(), offset + delta * 64)))
+        return
+    end
     local target
     if zone ~= "top" and zone ~= "list" and zone ~= "details" then
         target = nearestDirectional(delta < 0 and "up" or "down")
@@ -222,9 +233,45 @@ end
 
 function Gamepad:Move(direction)
     if not focused then return end
-    self:RefreshFocus()
+    local catalogActive = ns.UI.section == "professions"
+    -- Keep manual scrolling beyond the last detail button between D-pad presses.
+    if not (catalogActive and currentControl and currentControl.fpGamepadZone == "details"
+            and contains(allControls(), currentControl)) then
+        self:RefreshFocus()
+    end
     if not currentControl then return end
     local zone = currentControl.fpGamepadZone
+    if catalogActive then
+        local vertical = direction == "up" or direction == "down"
+        local delta = direction == "up" and -1 or 1
+        if vertical and currentControl.fpCatalogIndex then
+            local target = ns.ProfessionCatalog:MoveListFocus(zone, currentControl.fpCatalogIndex, delta)
+            if target then setSelected(target)
+            elseif zone == "professions" and delta < 0 then setSelected(firstInZone("filters")) end
+            return
+        end
+        if not vertical and (zone == "list" or zone == "details" or zone == "professions"
+                or zone == "sections") then
+            local left = direction == "left"
+            local adjacent = ({
+                list = left and "professions" or "details",
+                details = left and "list" or nil,
+                professions = left and "sections" or "list",
+                sections = not left and "professions" or nil,
+            })[zone]
+            local target = adjacent and nearestInZone(adjacent, currentControl)
+            if target then setSelected(target) end
+            return
+        end
+    elseif direction == "left" and zone == "list" then
+        local target = nearestInZone("sections", currentControl)
+        if target then setSelected(target) end
+        return
+    elseif direction == "right" and zone == "sections" then
+        local target = firstInZone("list") or firstInZone("top")
+        if target then setSelected(target) end
+        return
+    end
     if zone == "tree" then
         local target = nearestDirectional(direction, "tree")
         if target then setSelected(target) end
@@ -254,7 +301,8 @@ end
 
 function Gamepad:Activate()
     if not (focused and currentControl) then return end
-    if currentControl == ns.UI.frame.searchBox then
+    if currentControl == ns.UI.frame.searchBox
+            or ns.ProfessionCatalog and currentControl == ns.ProfessionCatalog.searchBox then
         currentControl:SetFocus()
         return
     end
@@ -285,6 +333,11 @@ function Gamepad:Back()
         scheduleRefresh("top")
         return
     end
+    local catalogSearch = ns.UI.section == "professions" and ns.ProfessionCatalog.searchBox
+    if catalogSearch and catalogSearch:HasFocus() then
+        catalogSearch:ClearFocus()
+        return
+    end
     if frame.searchBox and frame.searchBox.HasFocus and frame.searchBox:HasFocus()
             or shown(frame.searchSuggestions) then
         frame.searchSuggestions:Hide()
@@ -300,8 +353,9 @@ function Gamepad:FocusSearch()
     local frame = ns.UI and ns.UI.frame
     if not (focused and frame and frame.searchBox) then return end
     if shown(frame.optionsPanel) then frame.optionsPanel:Hide() end
-    setSelected(frame.searchBox)
-    frame.searchBox:SetFocus()
+    local search = ns.UI.section == "professions" and ns.ProfessionCatalog.searchBox or frame.searchBox
+    setSelected(search)
+    search:SetFocus()
 end
 
 function Gamepad:ToggleOptions()
@@ -314,6 +368,13 @@ end
 function Gamepad:SwitchTab(delta)
     if not (focused and ns.UI and ns.UI.frame) then return end
     if shown(ns.UI.frame.optionsPanel) or shown(ns.CraftTree and ns.CraftTree.frame) then return end
+    if ns.UI.section == "professions" then
+        if delta < 0 then
+            ns.UI:SetSection("items")
+            scheduleRefresh("list")
+        end
+        return
+    end
     local target = ns.UI.activeTab == "uses"
         and (delta > 0 and "sources" or "uses")
         or (delta < 0 and "uses" or "sources")
@@ -331,6 +392,16 @@ function Gamepad:ToggleTopPanel()
             and (firstInZone("tree_filters") or firstInZone("tree"))
             or firstInZone("tree")
         if target then setSelected(target) end
+        return
+    end
+    if ns.UI.section == "professions" then
+        local catalog = ns.ProfessionCatalog
+        catalog.searchBox:ClearFocus()
+        if currentControl and currentControl.fpGamepadZone == "sections" then
+            setSelected(firstInZone("list") or firstInZone("filters") or firstInZone("top"))
+        else
+            setSelected(catalog.sectionButtons.professions)
+        end
         return
     end
     if currentControl and currentControl.fpGamepadZone == "top" then
@@ -362,6 +433,7 @@ end
 function Gamepad:OpenCraftTree()
     if not (focused and ns.CraftTree and ns.UI) then return end
     if shown(ns.CraftTree.frame) then return end
+    if ns.UI.section == "professions" then return end
     local recipeModifier = IsKeyDown and IsKeyDown("PADRTRIGGER")
     local relation
     if recipeModifier then
@@ -638,6 +710,13 @@ function Gamepad:UpdateInlineHints()
     frame.gamepadDetailsHint:SetText(bindingGlyph("PADRTRIGGER", "gamepad_button_rt"))
     frame.gamepadListHint:SetShown(active and not treeActive)
     frame.gamepadDetailsHint:SetShown(active and not treeActive)
+    local catalog = ns.ProfessionCatalog
+    if catalog and catalog.listHint then
+        catalog.listHint:SetText(bindingGlyph("PADLTRIGGER", "gamepad_button_lt"))
+        catalog.detailHint:SetText(bindingGlyph("PADRTRIGGER", "gamepad_button_rt"))
+        catalog.listHint:SetShown(active and not treeActive)
+        catalog.detailHint:SetShown(active and not treeActive)
+    end
     local headerButton = frame.craftTreeButton
     if headerButton and headerButton.label then
         headerButton.label:SetText(active
@@ -695,7 +774,8 @@ function Gamepad:UpdateLegend()
     local treeShown = shown(tree)
     if self.legend and frame then positionLegend(self.legend, frame, treeShown and tree or nil) end
     if self.legend then self.legend:SetShown(active) end
-    if frame and frame.footer then frame.footer:SetShown(not active) end
+    local catalogActive = ns.UI and ns.UI.section == "professions"
+    if frame and frame.footer then frame.footer:SetShown(not active and not catalogActive) end
     if tree and tree.footer then tree.footer:SetShown(not (active and treeShown)) end
     self:UpdateTabHints()
     self:UpdateInlineHints()
@@ -712,6 +792,9 @@ function Gamepad:UpdateLegend()
                 entry.label:SetText(L(currentControl
                     and currentControl.fpGamepadZone == "tree"
                     and "gamepad_filters" or "gamepad_chain"))
+            elseif catalogActive then
+                entry.label:SetText(L(currentControl and currentControl.fpGamepadZone == "sections"
+                    and "gamepad_list" or "catalog_gamepad_tabs"))
             else
                 entry.label:SetText(L(currentControl and currentControl.fpGamepadZone == "top"
                     and "gamepad_list" or "gamepad_top"))
@@ -751,6 +834,18 @@ function Gamepad:RefreshFocus(preferredZone)
         or firstInZone("list") or firstInZone("top")
         or controls[1]
     setSelected(target)
+end
+
+function Gamepad:FocusCatalogRecipe()
+    if not focused then return end
+    local catalog = ns.ProfessionCatalog
+    for _, button in ipairs(catalog.recipeRows) do
+        if enabled(button) and button.recipe.recipeID == catalog.selectedRecipeID then
+            setSelected(button)
+            return
+        end
+    end
+    setSelected(firstInZone("list") or firstInZone("filters"))
 end
 
 function Gamepad:FocusWindow(preferredZone)
@@ -823,7 +918,7 @@ watcher:SetScript("OnUpdate", function()
     end
 
     local zone = currentControl and currentControl.fpGamepadZone
-    local canRepeat = focused and (zone == "list" or zone == "details")
+    local canRepeat = focused and (zone == "list" or zone == "details" or zone == "professions")
     local now = GetTime and GetTime() or 0
     for action, key in pairs(REPEAT_BINDINGS) do
         local down = canRepeat and IsKeyDown(key)

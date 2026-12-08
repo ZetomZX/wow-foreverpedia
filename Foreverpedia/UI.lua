@@ -3,6 +3,7 @@ local L = ns.L
 local CreateFrame = ns.CreateDetachedFrame or CreateFrame
 
 local UI = {
+    section = "items",
     activeTab = "uses",
     expandedGroups = {},
     detailExpanded = {},
@@ -217,8 +218,12 @@ function UI:UpdateTopNotices()
 
     frame.header:ClearAllPoints()
     local headerOffset = -54 - noticeIndex * 18
-    frame.header:SetPoint("TOPLEFT", 20, headerOffset)
+    frame.header:SetPoint("TOPLEFT", 88, headerOffset)
     frame.header:SetPoint("TOPRIGHT", -20, headerOffset)
+    if ns.ProfessionCatalog then
+        ns.ProfessionCatalog:SetTopOffset(headerOffset)
+        if self.section == "professions" then ns.ProfessionCatalog:Layout() end
+    end
 end
 
 function UI:CreateFrame()
@@ -269,7 +274,7 @@ function UI:CreateFrame()
     back:SetScript("OnClick", function() UI:GoBack() end)
     back:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
-        GameTooltip:AddLine(L("back_tip"))
+        GameTooltip:AddLine(L("catalog_back_tip"))
         GameTooltip:Show()
     end)
     back:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -681,6 +686,7 @@ function UI:CreateFrame()
     frame.optionsButton = options
     frame.optionsPanel = optionsPanel
     frame.searchBox = search
+    frame.searchLabel = searchLabel
     frame.searchSuggestions = suggestions
     frame.craftTreeButton = craftTreeButton
     frame.gamepadTopControls = { back, options, search }
@@ -705,6 +711,7 @@ function UI:CreateFrame()
         local listWidth = math.max(300, scroll:GetWidth() - 24)
         content:SetWidth(listWidth)
         detailContent:SetWidth(math.max(260, detailScroll:GetWidth() - 4))
+        if UI.section == "professions" then ns.ProfessionCatalog:Layout() end
     end)
     frame:SetScript("OnHide", function()
         if ns.CraftTree and ns.CraftTree.frame then ns.CraftTree.frame:Hide() end
@@ -717,6 +724,8 @@ function UI:CreateFrame()
     content:SetWidth(math.max(300, scroll:GetWidth() - 24))
     detailContent:SetWidth(math.max(260, detailScroll:GetWidth() - 4))
     self.frame = frame
+    ns.ProfessionCatalog:Attach(frame)
+    ns.ProfessionCatalog:UpdateSectionButtons(self.section)
     self:UpdateTopNotices()
 
     if UISpecialFrames then
@@ -759,6 +768,23 @@ function UI:GetGamepadControls()
     end
 
     appendGamepadControls(result, self.frame.gamepadTopControls, "top")
+    local catalog = ns.ProfessionCatalog
+    if catalog and catalog.sectionButtons then
+        appendGamepadControls(result,
+            { catalog.sectionButtons.items, catalog.sectionButtons.professions }, "sections")
+    end
+    if self.section == "professions" then
+        appendGamepadControls(result, { catalog.searchBox }, "top")
+        appendGamepadControls(result, { catalog.allButton, catalog.mineButton }, "filters")
+        appendGamepadControls(result, catalog.professionRows, "professions")
+        appendGamepadControls(result, catalog.recipeRows, "list")
+        local beforeDetails = #result
+        appendGamepadControls(result, catalog.detailContent.buttons, "details")
+        if beforeDetails == #result and catalog.selectedRecipe then
+            appendGamepadControls(result, { catalog.detailScroll }, "details")
+        end
+        return result
+    end
     if self.frame.searchSuggestions and self.frame.searchSuggestions:IsShown() then
         appendGamepadControls(result, self.frame.searchSuggestions.buttons, "search")
     end
@@ -2024,7 +2050,7 @@ end
 
 function UI:UpdateSearchSuggestions()
     local frame = self.frame
-    if not frame then return end
+    if not frame or self.section == "professions" then return end
     local query = frame.searchBox:GetText()
     self.searchResults = self:FindItems(query, ns.Config.searchResultLimit)
     self.searchSelection = #self.searchResults > 0 and 1 or 0
@@ -2099,9 +2125,84 @@ function UI:UpdateBackButton()
     end
 end
 
+function UI:SetSection(section, catalogState)
+    if section ~= "items" and section ~= "professions" then return end
+    local frame = self:CreateFrame()
+    if self.section == section and not catalogState then return end
+    self.section = section
+    local catalog = ns.ProfessionCatalog
+    local items = section == "items"
+    self.searchToken = (self.searchToken or 0) + 1
+    frame.searchBox:ClearFocus()
+    frame.searchSuggestions:Hide()
+    self:HideItemTooltip()
+    frame.header:SetShown(items)
+    frame.tabBar:SetShown(items)
+    frame.listPanel:SetShown(items)
+    frame.details:SetShown(items)
+    frame.searchBox:SetShown(items)
+    frame.searchLabel:SetShown(items)
+    frame.footer:SetShown(items)
+    catalog:UpdateSectionButtons(section)
+    if items then
+        catalog.searchBox:ClearFocus()
+        catalog:Hide()
+    else
+        catalog:Show(catalogState)
+    end
+    if ns.Gamepad and ns.Gamepad.RefreshFocus then ns.Gamepad:RefreshFocus() end
+end
+
+function UI:CaptureItemPage()
+    local frame = self.frame
+    return {
+        itemID = self.currentItemID,
+        itemLink = self.currentItemLink,
+        tab = self.activeTab,
+        expandedGroups = self.expandedGroups,
+        detailExpanded = self.detailExpanded,
+        detailSelection = self.detailSelection,
+        scroll = frame.scroll:GetVerticalScroll(),
+        detailScroll = frame.details.scroll:GetVerticalScroll(),
+    }
+end
+
+function UI:RestoreItemSearch(query)
+    self.suppressSearch = true
+    self.frame.searchBox:SetText(query)
+    self.suppressSearch = false
+end
+
 function UI:GoBack()
     local previous = table.remove(self.history)
     if not previous then return end
+    if previous.catalogState then
+        local page = previous.itemPage
+        if page.itemID then
+            page.fromHistory = true
+            self:OpenItem(page.itemLink or ("item:" .. page.itemID), page.itemID, page)
+        else
+            self.currentItemID, self.currentItemLink = nil, nil
+            self.activeTab = page.tab
+            self.expandedGroups, self.detailExpanded = page.expandedGroups, page.detailExpanded
+            self.detailSelection = nil
+            self:ClearLines()
+            self:ClearDetails()
+            self.frame.itemIcon:SetTexture(nil)
+            self.frame.itemName:SetText("")
+            self.frame.itemMeta:SetText("")
+            self.frame.footer:SetText("")
+            self:UpdateTabs()
+            self.frame.craftTreeButton:Hide()
+        end
+        self:RestoreItemSearch(page.query)
+        self:SetSection("professions", previous.catalogState)
+        self:UpdateBackButton()
+        if ns.Gamepad and ns.Gamepad.FocusCatalogRecipe then
+            ns.Gamepad:FocusCatalogRecipe()
+        end
+        return
+    end
     self:OpenItem(previous.itemLink or ("item:" .. previous.itemID), previous.itemID, {
         fromHistory = true,
         tab = previous.tab,
@@ -2188,19 +2289,15 @@ function UI:OpenItem(itemLink, itemID, options)
     options = options or {}
     local frame = self:CreateFrame()
     reopenAfterMap = false
-    if not options.fromHistory and self.currentItemID and self.currentItemID ~= itemID then
-        self.history[#self.history + 1] = {
-            itemID = self.currentItemID,
-            itemLink = self.currentItemLink,
-            tab = self.activeTab,
-            expandedGroups = self.expandedGroups,
-            detailExpanded = self.detailExpanded,
-            detailSelection = self.detailSelection,
-            scroll = frame.scroll:GetVerticalScroll(),
-            detailScroll = frame.details.scroll:GetVerticalScroll(),
-        }
-        if #self.history > ns.Config.historyLimit then table.remove(self.history, 1) end
+    if options.fromCatalog then
+        local page = self:CaptureItemPage()
+        page.query = frame.searchBox:GetText()
+        self.history[#self.history + 1] = { catalogState = options.catalogState, itemPage = page }
+    elseif not options.fromHistory and self.currentItemID and self.currentItemID ~= itemID then
+        self.history[#self.history + 1] = self:CaptureItemPage()
     end
+    if #self.history > ns.Config.historyLimit then table.remove(self.history, 1) end
+    if self.section == "professions" then self:SetSection("items") end
     self.currentItemLink = itemLink
     self.currentItemID = itemID
     self.activeTab = options.tab or "uses"
@@ -2249,6 +2346,7 @@ end
 
 function UI:OpenSearch()
     local frame = self:CreateFrame()
+    if self.section == "professions" then self:SetSection("items") end
     reopenAfterMap = false
     frame:Show()
     frame:Raise()

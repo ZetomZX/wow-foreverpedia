@@ -138,6 +138,17 @@ observations. Matching local loot observations
 augment quantity and location instead of creating duplicate rows. Local facts
 remain labelled as observations.
 
+The Professions catalog groups existing recipe relations through `DataProvider`.
+It enumerates the shipped reagent and output indexes and supplements them with
+current-build recipe observations. The same recipe ID may occur in multiple
+linked professions, and distinct recipe IDs remain separate even when they
+create the same item. Learning sources are resolved through the shared provider
+reader when details are opened. The shipped recipe indexes store no output
+quantities. The collector historically defaulted an absent quantity to one,
+so the catalog displays one only when the client's recipe data confirms it.
+Profession ownership is read from the character's profession slots and never
+used to infer which recipes the character has learned.
+
 Profession-window observations store their client build, output item and
 quantity, profession, and reagent list. They override the same recipe from the
 older static snapshot and add recipes absent from that snapshot. The runtime

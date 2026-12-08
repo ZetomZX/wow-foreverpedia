@@ -9,6 +9,12 @@ and the project uses semantic version numbers for public releases.
 
 ## [Unreleased]
 
+### Added
+
+- Added a Professions book tab with a searchable recipe catalog, an optional
+  character-profession filter, and separate result, ingredient, and learning
+  details. Open a result or ingredient and use Back to return to the recipe.
+
 ## [0.9.6] - 2026-11-26
 
 ### Fixed

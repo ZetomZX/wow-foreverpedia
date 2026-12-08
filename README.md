@@ -78,6 +78,16 @@ QuestieDB addon is never embedded in Foreverpedia release archives.
 - `Alt + left click` a reagent in a profession or crafting window.
 - `Alt + left click` a recipe in Foreverpedia to open its crafted result.
 - Type an item name in the top search field and choose a suggestion.
+- Open the **Professions** book tab to browse the available recipes by
+  profession. **All** includes recipes regardless of character ownership.
+  **Mine** limits the professions to those the client identifies for the
+  current character. Search the selected profession by recipe or result
+  name. Select a result, ingredient, or recipe item to open its item page,
+  then use **Back** to return to the catalog. In gamepad layout, **X** moves
+  focus to the book tabs from the catalog, and **LT/RT** focuses the recipe
+  list or details. From the Items list, move left to reach the book tabs.
+  The catalog marks unavailable quantities, skill ranks, and learning sources
+  as unknown.
 - Click the movable button around the minimap, or enter `/fp`, to open the
   window with the search field focused. The button can be hidden either in
   Foreverpedia's `Options` panel or under the game's AddOns settings.

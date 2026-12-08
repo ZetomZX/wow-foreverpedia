@@ -187,22 +187,20 @@ local function itemName(itemID)
     return ItemDB.name(itemID) or fallbackName(L("item"), itemID)
 end
 
-local function spellName(spellID)
-    if spellID == 0 then
-        return nil
-    end
+local function clientSpellName(spellID)
     if C_Spell and C_Spell.GetSpellInfo then
         local info = C_Spell.GetSpellInfo(spellID)
-        if info and info.name then
-            return info.name
-        end
+        if info and info.name and info.name ~= "" then return info.name end
     end
-    return fallbackName(L("spell"), spellID)
 end
 
-local function recipeIngredients(recipeID)
+local function spellName(spellID)
+    if spellID == 0 then return nil end
+    return clientSpellName(spellID) or fallbackName(L("spell"), spellID)
+end
+
+local function recipeIngredients(recipeID, observed)
     local result = {}
-    local observed = ns.Storage and ns.Storage:GetObservedRecipe(recipeID)
     local ingredients = observed and observed.ingredients
     if not ingredients or #ingredients == 0 then
         ingredients = ns.RecipeData and ns.RecipeData.ingredients
@@ -210,15 +208,16 @@ local function recipeIngredients(recipeID)
     end
     for _, ingredient in ipairs(ingredients or {}) do
         result[#result + 1] = {
-            itemID = ingredient[1],
-            quantity = ingredient[2],
+            itemID = ingredient[1] or ingredient.itemID,
+            quantity = ingredient[2] or ingredient.quantity,
         }
     end
     return result
 end
 
-local function recipeRelation(recipeID, professionID, outputItemID)
-    local observed = ns.Storage and ns.Storage:GetObservedRecipe(recipeID)
+local function recipeRelation(recipeID, professionID, outputItemID, catalog)
+    local observed = catalog and catalog.observed
+        or (not catalog and ns.Storage and ns.Storage:GetObservedRecipe(recipeID))
     if observed then
         if observed.professionID and observed.professionID ~= 0 then
             professionID = observed.professionID
@@ -229,12 +228,15 @@ local function recipeRelation(recipeID, professionID, outputItemID)
     end
     local relation = {
         recipeID = recipeID,
-        name = spellName(recipeID),
+        name = catalog and (clientSpellName(recipeID) or itemName(outputItemID))
+            or spellName(recipeID),
         professionID = professionID,
-        professionName = ns.GetProfessionName(professionID),
-        professionIcon = ns.RecipeData.professionIcons[professionID],
+        professionName = catalog and professionID == 0 and L("unknown_profession")
+            or ns.GetProfessionName(professionID),
+        professionIcon = ns.RecipeData and ns.RecipeData.professionIcons
+            and ns.RecipeData.professionIcons[professionID],
         outputItemID = outputItemID,
-        ingredients = recipeIngredients(recipeID),
+        ingredients = recipeIngredients(recipeID, observed),
         outputQuantity = observed and observed.outputQuantity or nil,
         observedRecipe = observed ~= nil,
         observedBuild = observed and observed.clientBuild or nil,
@@ -246,6 +248,24 @@ local function recipeRelation(recipeID, professionID, outputItemID)
         relation.requiredProfessionName = ns.GetProfessionName(requirement[1])
         relation.requiredSkillRank = requirement[2]
         relation.requirementSource = requirement[3]
+    end
+    if catalog and observed then
+        -- Older observations use one as the fallback for a missing quantity.
+        local quantity = tonumber(relation.outputQuantity)
+        relation.outputQuantity = observed.outputItemID and observed.outputItemID > 0
+            and quantity and quantity > 1 and quantity or nil
+        if observed.ingredients and #observed.ingredients > 0 then
+            local exactOnes = {}
+            local ingredients = ns.RecipeData and ns.RecipeData.ingredients
+            for _, row in ipairs(ingredients and ingredients[recipeID] or {}) do
+                if row[2] == 1 then exactOnes[row[1]] = true end
+            end
+            for _, ingredient in ipairs(relation.ingredients) do
+                if ingredient.quantity == 1 and not exactOnes[ingredient.itemID] then
+                    ingredient.quantity = nil
+                end
+            end
+        end
     end
     return relation
 end
@@ -941,6 +961,158 @@ function Provider:GetCraftRecipesForOutput(itemID)
         result[#result + 1] = recipeRelation(recipeID, professionID, itemID)
     end
     return result
+end
+
+function Provider:DetectPlayerProfessions()
+    local owned = {}
+    if type(GetProfessions) ~= "function" or type(GetProfessionInfo) ~= "function" then
+        return owned
+    end
+    local ok, primary, secondary, archaeology, fishing, cooking, firstAid =
+        pcall(GetProfessions)
+    if not ok then return owned end
+    local professions = ns.RecipeData and ns.RecipeData.professions or {}
+    local slots = { primary, secondary, archaeology, fishing, cooking, firstAid }
+    for slot = 1, 6 do
+        local professionIndex = slots[slot]
+        if professionIndex then
+            local infoOK, name, _, _, _, _, _, skillLine =
+                pcall(GetProfessionInfo, professionIndex)
+            if infoOK then
+                if skillLine and professions[skillLine] then
+                    owned[skillLine] = true
+                elseif name then
+                    for professionID, professionName in pairs(professions) do
+                        if professionName == name or ns.GetProfessionName(professionID) == name then
+                            owned[professionID] = true
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return owned
+end
+
+function Provider:GetProfessionCatalog()
+    local data = ns.RecipeData or {}
+    local owned = self:DetectPlayerProfessions()
+    local professionsByID = {}
+    local function professionFor(professionID)
+        if not professionsByID[professionID] then
+            professionsByID[professionID] = {
+                professionID = professionID,
+                name = professionID == 0 and L("unknown_profession") or ns.GetProfessionName(professionID),
+                icon = data.professionIcons and data.professionIcons[professionID],
+                owned = owned[professionID] == true,
+                recipes = {},
+            }
+        end
+        return professionsByID[professionID]
+    end
+    for professionID in pairs(data.professions or {}) do professionFor(professionID) end
+
+    local static = {}
+    local function addStatic(recipeID, professionID, outputItemID)
+        local variants = static[recipeID] or {}
+        static[recipeID] = variants
+        local existing = variants[professionID]
+        if not existing or existing == 0 or (outputItemID > 0 and outputItemID < existing) then
+            variants[professionID] = outputItemID
+        end
+    end
+    for _, rows in pairs(data.reagents or {}) do
+        for _, row in ipairs(rows) do addStatic(row[1], row[2], row[3] or 0) end
+    end
+    for outputItemID, rows in pairs(data.outputs or {}) do
+        for _, row in ipairs(rows) do addStatic(row[1], row[2], outputItemID) end
+    end
+
+    local build = GetBuildInfo and tostring(select(2, GetBuildInfo())) or nil
+    local observedByID = ns.Storage:GetObservedRecipes()
+    local function currentObservation(recipeID)
+        local observed = observedByID[recipeID]
+        if observed and (not build or tostring(observed.clientBuild) == build) then
+            return observed
+        end
+    end
+    local function addRecipe(recipeID, professionID, outputItemID, observed)
+        local relation = recipeRelation(recipeID, professionID, outputItemID, { observed = observed })
+        relation.outputName = relation.outputItemID and relation.outputItemID > 0
+            and itemName(relation.outputItemID) or nil
+        local learning = data.learning and data.learning[recipeID]
+        local trainers = ns.Storage:GetRecipeTrainers(recipeID)
+        if (trainers and next(trainers)) or #(learning and learning.trainers or {}) > 0 then
+            relation.learningKind = "trainer"
+        elseif #(learning and learning.items or {}) > 0 then
+            relation.learningKind = "recipe_item"
+        end
+        local profession = professionFor(relation.professionID)
+        profession.recipes[#profession.recipes + 1] = relation
+    end
+    for recipeID, variants in pairs(static) do
+        local observed = currentObservation(recipeID)
+        local observedProfession = observed and observed.professionID
+        if observedProfession and observedProfession > 0 then
+            local firstProfession, firstOutput = next(variants)
+            if next(variants, firstProfession) then
+                -- Opening one profession window does not invalidate other static skill lines.
+                for professionID, outputItemID in pairs(variants) do
+                    if professionID ~= observedProfession then addRecipe(recipeID, professionID, outputItemID) end
+                end
+                firstOutput = 0
+            end
+            addRecipe(recipeID, observedProfession, variants[observedProfession] or firstOutput, observed)
+        else
+            for professionID, outputItemID in pairs(variants) do
+                addRecipe(recipeID, professionID, outputItemID, observed)
+            end
+        end
+    end
+    for recipeID in pairs(observedByID) do
+        local observed = currentObservation(recipeID)
+        if observed and not static[recipeID] then
+            addRecipe(recipeID, observed.professionID or 0, 0, observed)
+        end
+    end
+
+    local professions = {}
+    for _, profession in pairs(professionsByID) do
+        table.sort(profession.recipes, function(left, right)
+            local leftName = left.name or left.outputName or ""
+            local rightName = right.name or right.outputName or ""
+            if leftName ~= rightName then return leftName < rightName end
+            return (left.recipeID or 0) < (right.recipeID or 0)
+        end)
+        professions[#professions + 1] = profession
+    end
+    table.sort(professions, function(left, right)
+        if left.name ~= right.name then return left.name < right.name end
+        return left.professionID < right.professionID
+    end)
+    return professions
+end
+
+function Provider:GetCatalogRecipeLearningSources(recipeID)
+    if not ns.RecipeData then return {} end
+    return recipeLearningSources(recipeID)
+end
+
+function Provider:GetCatalogRecipeOutputQuantity(recipe)
+    if recipe.outputQuantity then return recipe.outputQuantity end
+    local trades = C_TradeSkillUI
+    if not (recipe.outputItemID > 0 and trades and trades.GetRecipeOutputItemData) then return end
+    local ok, output = pcall(trades.GetRecipeOutputItemData, recipe.recipeID)
+    if not (ok and type(output) == "table") then return end
+    if self:GetItemID(output.itemID or output.hyperlink or output.itemLink) ~= recipe.outputItemID then
+        return
+    end
+    local quantity = tonumber(output.quantity or output.numItems)
+    if not quantity and trades.GetRecipeNumItemsProduced then
+        local countOK, count = pcall(trades.GetRecipeNumItemsProduced, recipe.recipeID)
+        if countOK then quantity = tonumber(count) end
+    end
+    if quantity and quantity > 0 then return quantity end
 end
 
 function Provider:GetCraftUses(itemID)

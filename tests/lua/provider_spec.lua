@@ -65,6 +65,7 @@ QuestDB = {
     zoneOrSort = function() return 12 end,
 }
 ObjectDB = {
+    zoneID = function() return 12 end,
     name = function(id)
         if id == 180656 then return nil end
         return "Object " .. id
@@ -300,6 +301,61 @@ assert(fallbackQuestUse.uses[1].questID == 45)
 
 assert(namespace.Util.VersionAtLeast("1.10.0", "1.9.9"))
 assert(not namespace.Util.VersionAtLeast("1.9.9", "1.10.0"))
+
+local data = namespace.RecipeData
+data.reagents[100][2] = { 202, 197, 300, 1 }
+data.reagents[100][3] = { 203, 197, 0, 1 }
+data.reagents[100][4] = { 203, 186, 0, 1 }
+data.ingredients[203] = { { 100, 1 } }
+data.outputs[302] = { { 208, 197 } }
+data.learning = { [200] = { trainers = { { 11, 42 } }, items = { { 100, 20, 1 } } } }
+GetBuildInfo = function() return "1.60.1", "71139" end
+GetProfessions = function() return nil, nil, nil, nil, nil, 9 end
+GetProfessionInfo = function(index)
+    assert(index == 9)
+    return "Tailoring", nil, nil, nil, nil, nil, 197
+end
+namespace.Storage:SaveObservedRecipe(200, {
+    professionID = 0, outputItemID = 0, outputQuantity = 1, clientBuild = "71139",
+    ingredients = { { 100, 1 }, { 101, 1 } },
+})
+namespace.Storage:SaveObservedRecipe(204, {
+    professionID = 197, outputItemID = 303, outputQuantity = 3, clientBuild = "71139",
+    ingredients = { { 100, 2 } },
+})
+namespace.Storage:SaveObservedRecipe(205, {
+    professionID = 197, outputItemID = 304, outputQuantity = 1, clientBuild = "70959",
+    ingredients = {},
+})
+
+local provider = namespace.DataProvider
+local professions = {}
+for _, profession in ipairs(provider:GetProfessionCatalog()) do
+    professions[profession.professionID] = profession
+end
+assert(professions[197].owned and not professions[186].owned)
+assert(#professions[393].recipes == 0, "professions without recipes remain visible")
+assert(#professions[186].recipes == 1, "shared spell keeps its other profession")
+local recipes = {}
+for _, recipe in ipairs(professions[197].recipes) do recipes[recipe.recipeID] = recipe end
+assert(recipes[200].outputItemID == 300 and recipes[202].outputItemID == 300)
+assert(recipes[200].requiredSkillRank == 75 and recipes[200].outputQuantity == nil)
+assert(recipes[200].ingredients[1].quantity == nil and recipes[200].ingredients[2].quantity == 1)
+assert(recipes[203].outputItemID == 0 and not recipes[203].outputName
+    and not recipes[203].requiredSkillRank)
+assert(recipes[204].outputQuantity == 3 and recipes[204].observedRecipe)
+assert(not recipes[205] and recipes[208].outputItemID == 302)
+assert(#provider:GetCatalogRecipeLearningSources(203) == 0)
+local sources = {}
+for _, source in ipairs(provider:GetCatalogRecipeLearningSources(200)) do sources[source.kind] = source end
+assert(sources.trainer.historical and sources.recipe_vendor.recipeItemID == 100)
+assert(sources.recipe_drop and sources.recipe_quest and sources.recipe_object)
+assert(not provider:GetCatalogRecipeOutputQuantity(recipes[200]))
+C_TradeSkillUI = {
+    GetRecipeOutputItemData = function() return { itemID = 300, quantity = 1 } end,
+}
+assert(provider:GetCatalogRecipeOutputQuantity(recipes[200]) == 1)
+assert(not provider:GetCatalogRecipeOutputQuantity(recipes[208]), "different result is not evidence")
 
 print("Provider runtime spec: OK")
 
