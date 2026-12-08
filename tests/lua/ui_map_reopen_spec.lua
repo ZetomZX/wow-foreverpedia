@@ -31,7 +31,7 @@ C_Timer = {
     After = function(_, callback) callbacks[#callbacks + 1] = callback end,
 }
 
-local mapShown, mapOnHide = false, nil
+local mapShown, mapOnHide, waypointCount = false, nil, 0
 WorldMapFrame = {
     IsShown = function() return mapShown end,
     SetMapID = function() error("SetMapID must not run in Gamepad UI") end,
@@ -52,7 +52,7 @@ C_Map = {
         return mapID == 12 and { name = "Test Zone", mapType = 3 } or nil
     end,
     CanSetUserWaypointOnMap = function() return true end,
-    SetUserWaypoint = function() end,
+    SetUserWaypoint = function() waypointCount = waypointCount + 1 end,
 }
 UiMapPoint = { CreateFromCoordinates = function() return {} end }
 C_SuperTrack = { SetSuperTrackedUserWaypoint = function() end }
@@ -98,6 +98,7 @@ ui.detailCursorY = 0
 ui:DetailCoordinateButton({ areaID = 12, x = 25, y = 50, zone = "Test Zone" })
 content.buttons[1].scripts.OnClick()
 assert(hideCount == 1, "Foreverpedia must hide while the map is open")
+assert(waypointCount > 0, "verified coordinates must set the native waypoint")
 assert(mapOnHide, "the map close hook must be installed")
 
 mapShown = false
@@ -108,5 +109,14 @@ assert(showCount == 0,
 for _, callback in ipairs(callbacks) do callback() end
 assert(showCount == 1, "Foreverpedia must reopen on the next frame")
 assert(focusCount == 1, "Foreverpedia must restore its own focus after the map closes")
+
+local beforeAreaOnly = waypointCount
+mapShown = false
+assert(ui:CanOpenMapAtLocation({ areaID = 12, zone = "Test Zone" }))
+assert(ui:OpenMapAtLocation({ areaID = 12, zone = "Test Zone" }),
+    "verified area data can open the map without fabricated coordinates")
+assert(waypointCount == beforeAreaOnly, "area-only map links must not invent a waypoint")
+assert(not ui:CanOpenMapAtLocation({ zone = "Text only" }),
+    "plain zone text without area/map data is not clickable")
 
 print("UI deferred map reopen spec: OK")

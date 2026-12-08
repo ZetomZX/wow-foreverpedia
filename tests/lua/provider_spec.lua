@@ -341,6 +341,10 @@ for _, recipe in ipairs(professions[197].recipes) do recipes[recipe.recipeID] = 
 assert(recipes[200].outputItemID == 300 and recipes[202].outputItemID == 300)
 assert(recipes[200].requiredSkillRank == 75 and recipes[200].outputQuantity == nil)
 assert(recipes[200].ingredients[1].quantity == nil and recipes[200].ingredients[2].quantity == 1)
+assert(recipes[200].acquisitionTypes.trainer and recipes[200].acquisitionTypes.recipe_item,
+    "catalog metadata preserves mixed trainer and teaching-item acquisition")
+assert(recipes[200].learningKind == "trainer",
+    "the compact primary source label remains deterministic for mixed acquisition")
 assert(recipes[203].outputItemID == 0 and not recipes[203].outputName
     and not recipes[203].requiredSkillRank)
 assert(recipes[204].outputQuantity == 3 and recipes[204].observedRecipe)

@@ -776,10 +776,11 @@ function UI:GetGamepadControls()
     if self.section == "professions" then
         appendGamepadControls(result, { catalog.searchBox }, "top")
         appendGamepadControls(result, { catalog.allButton, catalog.mineButton }, "filters")
+        appendGamepadControls(result, catalog.recipeFilterControls, "filters")
         appendGamepadControls(result, catalog.professionRows, "professions")
         appendGamepadControls(result, catalog.recipeRows, "list")
         local beforeDetails = #result
-        appendGamepadControls(result, catalog.detailContent.buttons, "details")
+        appendGamepadControls(result, catalog.detailContent.gamepadControls, "details")
         if beforeDetails == #result and catalog.selectedRecipe then
             appendGamepadControls(result, { catalog.detailScroll }, "details")
         end
@@ -984,12 +985,22 @@ local function setNativeWaypoint(mapID, x, y)
     end
 end
 
-local function setWaypointAndOpenMap(location)
-    local areaID, x, y = location and location.areaID, location and location.x, location and location.y
-    if type(areaID) ~= "number" or type(x) ~= "number" or type(y) ~= "number" then
-        return false
+local function mapIDForLocation(location)
+    if type(location) ~= "table" then return nil end
+    if type(location.mapID) == "number" and location.mapID > 0 then
+        if C_Map and type(C_Map.GetMapInfo) == "function"
+                and not C_Map.GetMapInfo(location.mapID) then
+            return nil
+        end
+        return location.mapID
     end
-    local mapID = validUiMapID(areaID)
+    if type(location.areaID) ~= "number" then return nil end
+    return validUiMapID(location.areaID)
+end
+
+local function setWaypointAndOpenMap(location)
+    local x, y = location and location.x, location and location.y
+    local mapID = mapIDForLocation(location)
     if not (mapID and WorldMapFrame) then return false end
     local gamepadLayout = ns.Gamepad and ns.Gamepad.IsLayoutActive
         and ns.Gamepad:IsLayoutActive()
@@ -1012,7 +1023,9 @@ local function setWaypointAndOpenMap(location)
             and type(WorldMapFrame.SetMapID) == "function" then
         pcall(WorldMapFrame.SetMapID, WorldMapFrame, mapID)
     end
-    setNativeWaypoint(mapID, x, y)
+    if type(x) == "number" and type(y) == "number" then
+        setNativeWaypoint(mapID, x, y)
+    end
     hideForeverpediaForMap()
     if type(WorldMapFrame.Raise) == "function" then WorldMapFrame:Raise() end
     if C_Timer and type(C_Timer.After) == "function" then
@@ -1022,11 +1035,21 @@ local function setWaypointAndOpenMap(location)
                         and type(WorldMapFrame.SetMapID) == "function" then
                     pcall(WorldMapFrame.SetMapID, WorldMapFrame, mapID)
                 end
-                setNativeWaypoint(mapID, x, y)
+                if type(x) == "number" and type(y) == "number" then
+                    setNativeWaypoint(mapID, x, y)
+                end
             end
         end)
     end
     return WorldMapFrame:IsShown()
+end
+
+function UI:CanOpenMapAtLocation(location)
+    return WorldMapFrame ~= nil and mapIDForLocation(location) ~= nil
+end
+
+function UI:OpenMapAtLocation(location)
+    return setWaypointAndOpenMap(location)
 end
 
 function UI:ClearDetails()

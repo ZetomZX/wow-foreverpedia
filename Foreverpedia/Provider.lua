@@ -1042,9 +1042,16 @@ function Provider:GetProfessionCatalog()
             and itemName(relation.outputItemID) or nil
         local learning = data.learning and data.learning[recipeID]
         local trainers = ns.Storage:GetRecipeTrainers(recipeID)
-        if (trainers and next(trainers)) or #(learning and learning.trainers or {}) > 0 then
+        local hasTrainer = (trainers and next(trainers)) ~= nil
+            or #(learning and learning.trainers or {}) > 0
+        local hasRecipeItem = #(learning and learning.items or {}) > 0
+        relation.acquisitionTypes = {
+            trainer = hasTrainer,
+            recipe_item = hasRecipeItem,
+        }
+        if hasTrainer then
             relation.learningKind = "trainer"
-        elseif #(learning and learning.items or {}) > 0 then
+        elseif hasRecipeItem then
             relation.learningKind = "recipe_item"
         end
         local profession = professionFor(relation.professionID)

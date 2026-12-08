@@ -86,8 +86,13 @@ QuestieDB addon is never embedded in Foreverpedia release archives.
   then use **Back** to return to the catalog. In gamepad layout, **X** moves
   focus to the book tabs from the catalog, and **LT/RT** focuses the recipe
   list or details. From the Items list, move left to reach the book tabs.
-  The catalog marks unavailable quantities, skill ranks, and learning sources
-  as unknown.
+  Recipes are ordered by required profession skill. Independent controls hide
+  confirmed learned or unlearned recipes while leaving unknown status visible;
+  the acquisition filter selects all, trainer, or recipe-item sources, and a
+  mixed-source recipe matches either specific source. Recipe-item creature
+  drops are grouped into expandable zones, with verified locations opening the
+  native map. The catalog marks unavailable quantities, skill ranks, statuses,
+  locations, and learning sources as unknown.
 - Click the movable button around the minimap, or enter `/fp`, to open the
   window with the search field focused. The button can be hidden either in
   Foreverpedia's `Options` panel or under the game's AddOns settings.

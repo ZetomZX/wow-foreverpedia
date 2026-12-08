@@ -8,6 +8,10 @@ local setBackdrop = ns.Theme.SetBackdrop
 local Catalog = {
     filter = "all",
     query = "",
+    hideLearned = false,
+    hideUnlearned = false,
+    acquisitionFilter = "all",
+    sourceZoneExpanded = {},
     professionOffset = 0,
     recipeOffset = 0,
 }
@@ -23,8 +27,77 @@ local SOURCE_LABELS = {
     recipe_unknown = "catalog_source_unknown",
 }
 
+local RECIPE_STATUS_LABELS = {
+    learned = "catalog_recipe_status_learned",
+    unlearned = "catalog_recipe_status_unlearned",
+    unknown = "catalog_recipe_status_unknown",
+}
+
 local function sourceLabel(source)
     return L(SOURCE_LABELS[source and source.kind] or "catalog_source_unknown")
+end
+
+local function copyFlags(source)
+    local result = {}
+    for key, value in pairs(source or {}) do
+        if value == true then result[key] = true end
+    end
+    return result
+end
+
+local function localizedRecipeName(recipe)
+    local name = recipe and (recipe.name or recipe.outputName) or ""
+    return ns.Search:Normalize(name), name
+end
+
+function Catalog.RecipeBefore(left, right)
+    local leftRank = tonumber(left and left.requiredSkillRank)
+    local rightRank = tonumber(right and right.requiredSkillRank)
+    if leftRank ~= nil or rightRank ~= nil then
+        if leftRank == nil then return false end
+        if rightRank == nil then return true end
+        if leftRank ~= rightRank then return leftRank < rightRank end
+    end
+    local leftNormalized, leftName = localizedRecipeName(left)
+    local rightNormalized, rightName = localizedRecipeName(right)
+    if leftNormalized ~= rightNormalized then return leftNormalized < rightNormalized end
+    if leftName ~= rightName then return leftName < rightName end
+    return (left.recipeID or 0) < (right.recipeID or 0)
+end
+
+function Catalog:GetRecipeLearnedStatus(recipe)
+    local provider = ns.DataProvider
+    if provider and type(provider.GetRecipeLearnedStatus) == "function" then
+        local ok, status = pcall(provider.GetRecipeLearnedStatus, provider,
+            recipe and recipe.recipeID)
+        if ok and (status == "learned" or status == "unlearned") then return status end
+    end
+    local status = recipe and recipe.learnedStatus
+    if status == "learned" or status == "unlearned" then return status end
+    return "unknown"
+end
+
+function Catalog:GetRecipeAcquisitionTypes(recipe)
+    local types = recipe and recipe.acquisitionTypes or nil
+    if type(types) == "table" then return types end
+    local result = {}
+    if recipe and recipe.learningKind == "trainer" then result.trainer = true end
+    if recipe and recipe.learningKind == "recipe_item" then result.recipe_item = true end
+    for _, source in ipairs(recipe and recipe.learningSources or {}) do
+        if source.kind == "trainer" then result.trainer = true end
+        if source.recipeItemID then result.recipe_item = true end
+    end
+    return result
+end
+
+function Catalog:RecipePassesFilters(recipe)
+    local status = self:GetRecipeLearnedStatus(recipe)
+    if self.hideLearned and status == "learned" then return false end
+    if self.hideUnlearned and status == "unlearned" then return false end
+    if self.acquisitionFilter ~= "all" then
+        return self:GetRecipeAcquisitionTypes(recipe)[self.acquisitionFilter] == true
+    end
+    return true
 end
 
 local function itemIcon(itemID)
@@ -83,13 +156,14 @@ function Catalog:GetFilteredRecipes(profession)
     local query = ns.Search:Normalize(self.query)
     local numericID = tonumber(query)
     for _, recipe in ipairs(profession and profession.recipes or {}) do
-        if query == ""
+        if self:RecipePassesFilters(recipe) and (query == ""
                 or ns.Search:Normalize(recipe.name):find(query, 1, true)
                 or ns.Search:Normalize(recipe.outputName):find(query, 1, true)
-                or (numericID and (numericID == recipe.recipeID or numericID == recipe.outputItemID)) then
+                or (numericID and (numericID == recipe.recipeID or numericID == recipe.outputItemID))) then
             result[#result + 1] = recipe
         end
     end
+    table.sort(result, self.RecipeBefore)
     return result
 end
 
@@ -143,6 +217,26 @@ function Catalog:SetQuery(query)
     self:RenderRecipes()
 end
 
+function Catalog:SetStatusFilter(kind)
+    if kind == "learned" then
+        self.hideLearned = not self.hideLearned
+    elseif kind == "unlearned" then
+        self.hideUnlearned = not self.hideUnlearned
+    else
+        return
+    end
+    self.recipeOffset = 0
+    self:RenderRecipes(true)
+end
+
+function Catalog:SetAcquisitionFilter(filter)
+    if filter ~= "all" and filter ~= "trainer" and filter ~= "recipe_item" then return end
+    if self.acquisitionFilter == filter then return end
+    self.acquisitionFilter = filter
+    self.recipeOffset = 0
+    self:RenderRecipes(true)
+end
+
 function Catalog:SelectProfession(professionID)
     if self.selectedProfessionID == professionID then return end
     self.selectedProfessionID = professionID
@@ -160,6 +254,10 @@ function Catalog:CaptureState()
     return {
         filter = self.filter,
         query = self.query,
+        hideLearned = self.hideLearned,
+        hideUnlearned = self.hideUnlearned,
+        acquisitionFilter = self.acquisitionFilter,
+        sourceZoneExpanded = copyFlags(self.sourceZoneExpanded),
         selectedProfessionID = self.selectedProfessionID,
         selectedRecipeID = self.selectedRecipeID,
         professionOffset = self.professionOffset,
@@ -172,6 +270,11 @@ function Catalog:RestoreState(state)
     state = state or {}
     self.filter = state.filter == "mine" and "mine" or "all"
     self.query = state.query or ""
+    self.hideLearned = state.hideLearned == true
+    self.hideUnlearned = state.hideUnlearned == true
+    self.acquisitionFilter = (state.acquisitionFilter == "trainer"
+        or state.acquisitionFilter == "recipe_item") and state.acquisitionFilter or "all"
+    self.sourceZoneExpanded = copyFlags(state.sourceZoneExpanded)
     self.selectedProfessionID = state.selectedProfessionID
     self.selectedRecipeID = state.selectedRecipeID
     self.professionOffset = math.max(0, state.professionOffset or 0)
@@ -227,7 +330,7 @@ function Catalog:Layout(skipRender)
     local professionRows = math.max(1, math.min(#self.professionRows,
         math.floor(((self.professionPanel:GetHeight() or 300) - 92) / 34)))
     local recipeRows = math.max(1, math.min(#self.recipeRows,
-        math.floor(((self.recipePanel:GetHeight() or 300) - 44) / 54)))
+        math.floor(((self.recipePanel:GetHeight() or 300) - 98) / 54)))
     self.professionVisibleCount = professionRows
     self.recipeVisibleCount = recipeRows
     if not skipRender then self:RenderAll(true) end
@@ -244,6 +347,11 @@ function Catalog:RenderFilters()
     end
     update(self.allButton, self.filter == "all")
     update(self.mineButton, self.filter == "mine")
+    update(self.hideLearnedButton, self.hideLearned)
+    update(self.hideUnlearnedButton, self.hideUnlearned)
+    update(self.acquisitionAllButton, self.acquisitionFilter == "all")
+    update(self.acquisitionTrainerButton, self.acquisitionFilter == "trainer")
+    update(self.acquisitionItemButton, self.acquisitionFilter == "recipe_item")
 end
 
 local function updateSlider(slider, offset, maximum)
@@ -327,10 +435,11 @@ function Catalog:RenderRecipeRows()
     self.recipeEmpty:SetShown(#self.visibleRecipes == 0)
 end
 
-function Catalog:RenderRecipes()
+function Catalog:RenderRecipes(preserveScroll)
     if not self.recipeRows then return end
     self:EnsureSelection()
-    self:RenderDetails()
+    self:RenderFilters()
+    self:RenderDetails(preserveScroll)
     self:RenderRecipeRows()
 end
 
@@ -338,8 +447,11 @@ function Catalog:ClearDetails()
     if not self.detailContent then return end
     for _, line in ipairs(self.detailContent.lines) do line:Hide() end
     for _, button in ipairs(self.detailContent.buttons) do button:Hide() end
+    for _, button in ipairs(self.detailContent.sourceButtons or {}) do button:Hide() end
     self.detailContent.usedLines = 0
     self.detailContent.usedButtons = 0
+    self.detailContent.usedSourceButtons = 0
+    self.detailContent.gamepadControls = {}
     self.detailY = -4
 end
 
@@ -403,8 +515,174 @@ function Catalog:DetailItem(itemID, label, quantity)
     button.icon:SetTexture(itemIcon(itemID) or 134400)
     button.label:SetText(quantity and (label .. "  " .. quantity) or label)
     button:Show()
+    content.gamepadControls[#content.gamepadControls + 1] = button
     self.detailY = self.detailY - 47
     return button
+end
+
+function Catalog:DetailSourceButton(label, indent, height, activate, tooltip)
+    local content = self.detailContent
+    content.usedSourceButtons = content.usedSourceButtons + 1
+    local button = content.sourceButtons[content.usedSourceButtons]
+    if not button then
+        button = createTextButton(content, height or 22)
+        local text = button:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        text:SetPoint("LEFT", 7, 0)
+        text:SetPoint("RIGHT", -7, 0)
+        text:SetJustifyH("LEFT")
+        button.label = text
+        button:SetScript("OnClick", function(self)
+            if self.fpActivate then self:fpActivate() end
+        end)
+        button.fpGamepadActivate = function(self)
+            if self.fpActivate then self:fpActivate() end
+        end
+        content.sourceButtons[content.usedSourceButtons] = button
+    end
+    indent = indent or 4
+    height = height or 22
+    button:SetHeight(height)
+    button:ClearAllPoints()
+    button:SetPoint("TOPLEFT", indent, self.detailY - 4)
+    button:SetPoint("RIGHT", -6, 0)
+    button.label:SetText(label or "")
+    button.fpActivate = activate
+    button:SetScript("OnEnter", tooltip and function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:AddLine(tooltip)
+        GameTooltip:Show()
+    end or nil)
+    button:SetScript("OnLeave", tooltip and function() GameTooltip:Hide() end or nil)
+    button:Show()
+    content.gamepadControls[#content.gamepadControls + 1] = button
+    self.detailY = self.detailY - height - 6
+    return button
+end
+
+function Catalog:DetailLocation(location, indent)
+    local coordinates = type(location.x) == "number" and type(location.y) == "number"
+    local label = coordinates and L("coordinates", location.x, location.y)
+        or location.zone or L("unknown_location")
+    local canOpen = ns.UI and ns.UI.CanOpenMapAtLocation
+        and ns.UI:CanOpenMapAtLocation(location)
+    if not canOpen then
+        self:DetailLine(label, "GameFontHighlightSmall", COLORS.muted, 3, indent)
+        return
+    end
+    self:DetailSourceButton("|cff55aaff" .. label .. "|r", indent, 20, function()
+        ns.UI:OpenMapAtLocation(location)
+    end, L("open_map"))
+end
+
+function Catalog:DetailLearningSource(source, indent, includeZone)
+    if source.kind == "recipe_unknown" then
+        self:DetailLine(L("catalog_recipe_source_unknown"), nil, COLORS.muted, 3, indent)
+        return
+    end
+    local name = source.name or L("source_undefined")
+    if includeZone and source.zone then name = L("catalog_source_place", name, source.zone) end
+    local text = L("catalog_learning_source", sourceLabel(source), name)
+    if source.chance then text = text .. "  •  " .. L("chance", source.chance) end
+    if source.provenance then text = text .. "  •  " .. source.provenance end
+    if source.historical then text = text .. " (" .. L("classic_data") .. ")" end
+    if source.observed then text = text .. " (" .. L("catalog_observed") .. ")" end
+    self:DetailLine(text, nil, source.historical and COLORS.muted or COLORS.normal, 3, indent)
+    local locations = source.locations or {}
+    local limit = math.min(#locations, ns.Config.detailCoordinateLimit or 5)
+    for index = 1, limit do self:DetailLocation(locations[index], (indent or 4) + 10) end
+    if #locations > limit then
+        self:DetailLine(L("more_coordinates", #locations - limit),
+            "GameFontHighlightSmall", COLORS.muted, 3, (indent or 4) + 10)
+    end
+end
+
+local function shallowCopy(source)
+    local result = {}
+    for key, value in pairs(source or {}) do result[key] = value end
+    return result
+end
+
+function Catalog:GroupRecipeItemSources(sources)
+    local other, groupsByZone, groups = {}, {}, {}
+    local unknownZone = L("catalog_unknown_zone")
+    local function groupFor(zone)
+        zone = zone and zone ~= "" and zone or unknownZone
+        local group = groupsByZone[zone]
+        if not group then
+            group = { zone = zone, unknown = zone == unknownZone, entries = {} }
+            groupsByZone[zone] = group
+            groups[#groups + 1] = group
+        end
+        return group
+    end
+    for _, source in ipairs(sources or {}) do
+        if source.kind ~= "recipe_drop" then
+            other[#other + 1] = source
+        else
+            local locations = source.locations or {}
+            if #locations == 0 then
+                local view = shallowCopy(source)
+                view.locations = {}
+                local group = groupFor(source.zone)
+                group.entries[#group.entries + 1] = view
+            else
+                local byZone, orderedZones = {}, {}
+                for _, location in ipairs(locations) do
+                    local zone = location.zone or source.zone
+                    if (not zone or zone == "") and location.areaID then
+                        zone = L("zone_number", location.areaID)
+                    end
+                    zone = zone and zone ~= "" and zone or unknownZone
+                    if not byZone[zone] then
+                        byZone[zone] = {}
+                        orderedZones[#orderedZones + 1] = zone
+                    end
+                    byZone[zone][#byZone[zone] + 1] = location
+                end
+                table.sort(orderedZones)
+                for _, zone in ipairs(orderedZones) do
+                    local view = shallowCopy(source)
+                    view.zone = zone
+                    view.locations = byZone[zone]
+                    local group = groupFor(zone)
+                    group.entries[#group.entries + 1] = view
+                end
+            end
+        end
+    end
+    local function sourceBefore(left, right)
+        if left.kind ~= right.kind then return left.kind < right.kind end
+        local leftName = ns.Search:Normalize(left.name or "")
+        local rightName = ns.Search:Normalize(right.name or "")
+        if leftName ~= rightName then return leftName < rightName end
+        return (left.npcID or left.entityID or 0) < (right.npcID or right.entityID or 0)
+    end
+    table.sort(other, sourceBefore)
+    for _, group in ipairs(groups) do table.sort(group.entries, sourceBefore) end
+    table.sort(groups, function(left, right)
+        if left.unknown ~= right.unknown then return not left.unknown end
+        local leftName = ns.Search:Normalize(left.zone)
+        local rightName = ns.Search:Normalize(right.zone)
+        if leftName ~= rightName then return leftName < rightName end
+        return left.zone < right.zone
+    end)
+    return other, groups
+end
+
+function Catalog:DetailDropZone(recipe, itemID, group)
+    local key = table.concat({ recipe.recipeID or 0, itemID or 0, group.zone }, ":")
+    local expanded = self.sourceZoneExpanded[key] == true
+    self:DetailSourceButton(L("catalog_drop_zone", expanded and "[-]" or "[+]",
+        group.zone, #group.entries), 14, 24, function()
+        self.sourceZoneExpanded[key] = not expanded
+        self:RenderDetails(true)
+        if ns.Gamepad and ns.Gamepad.RefreshFocus then ns.Gamepad:RefreshFocus("details") end
+    end)
+    if expanded then
+        for _, source in ipairs(group.entries) do
+            self:DetailLearningSource(source, 24, false)
+        end
+    end
 end
 
 function Catalog:RenderDetails(preserveScroll)
@@ -424,6 +702,9 @@ function Catalog:RenderDetails(preserveScroll)
     self:DetailLine(recipe.name or L("recipe"), "GameFontNormalLarge", COLORS.gold, 4, 4)
     self:DetailLine(L("catalog_recipe_id", recipe.recipeID, recipe.professionName),
         "GameFontHighlightSmall", COLORS.muted, 2, 4)
+    local learnedStatus = self:GetRecipeLearnedStatus(recipe)
+    self:DetailLine(L("catalog_recipe_status", L(RECIPE_STATUS_LABELS[learnedStatus])),
+        "GameFontHighlightSmall", learnedStatus == "unknown" and COLORS.muted or COLORS.normal, 2, 4)
 
     self:DetailHeading(L("catalog_result"))
     local quantity = ns.DataProvider:GetCatalogRecipeOutputQuantity(recipe)
@@ -485,26 +766,20 @@ function Catalog:RenderDetails(preserveScroll)
                 trainers[#trainers + 1] = source
             end
         end
-        local function renderSource(source, indent)
-            if source.kind == "recipe_unknown" then
-                self:DetailLine(L("catalog_recipe_source_unknown"), nil, COLORS.muted, 3, indent)
-                return
-            end
-            local name = source.name or L("source_undefined")
-            local place = source.zone and L("catalog_source_place", name, source.zone) or name
-            local text = L("catalog_learning_source", sourceLabel(source), place)
-            if source.historical then text = text .. " (" .. L("classic_data") .. ")" end
-            if source.observed then text = text .. " (" .. L("catalog_observed") .. ")" end
-            self:DetailLine(text, nil, source.historical and COLORS.muted or COLORS.normal, 3, indent)
-        end
-        for _, source in ipairs(trainers) do renderSource(source, 4) end
+        for _, source in ipairs(trainers) do self:DetailLearningSource(source, 4, true) end
         table.sort(itemIDs)
         for _, itemID in ipairs(itemIDs) do
             local sources = byItem[itemID]
             local source = sources[1]
             self:DetailItem(itemID,
                 L("catalog_recipe_item", source.recipeItemName or ns.GetItemName(itemID)))
-            for _, entry in ipairs(sources) do renderSource(entry, 14) end
+            local otherSources, dropGroups = self:GroupRecipeItemSources(sources)
+            for _, entry in ipairs(otherSources) do
+                self:DetailLearningSource(entry, 14, true)
+            end
+            for _, group in ipairs(dropGroups) do
+                self:DetailDropZone(recipe, itemID, group)
+            end
         end
     end
 
@@ -772,6 +1047,8 @@ function Catalog:Attach(parent)
     detailContent:SetSize(310, 1)
     detailContent.lines = {}
     detailContent.buttons = {}
+    detailContent.sourceButtons = {}
+    detailContent.gamepadControls = {}
     detailScroll:SetScrollChild(detailContent)
     self.detailScroll, self.detailContent = detailScroll, detailContent
 
@@ -789,10 +1066,66 @@ function Catalog:Attach(parent)
     self.listHint = recipes:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     self.listHint:SetPoint("TOPRIGHT", -12, -12)
     self.listHint:Hide()
+
+    local hideLearned = createTextButton(recipes, 24)
+    hideLearned:SetPoint("TOPLEFT", 8, -32)
+    hideLearned:SetWidth(116)
+    local hideLearnedLabel = hideLearned:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    hideLearnedLabel:SetPoint("CENTER")
+    hideLearnedLabel:SetText(L("catalog_hide_learned"))
+    hideLearned.label = hideLearnedLabel
+    hideLearned:SetScript("OnClick", function() Catalog:SetStatusFilter("learned") end)
+    hideLearned.fpGamepadActivate = function() Catalog:SetStatusFilter("learned") end
+
+    local hideUnlearned = createTextButton(recipes, 24)
+    hideUnlearned:SetPoint("LEFT", hideLearned, "RIGHT", 7, 0)
+    hideUnlearned:SetWidth(126)
+    local hideUnlearnedLabel = hideUnlearned:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    hideUnlearnedLabel:SetPoint("CENTER")
+    hideUnlearnedLabel:SetText(L("catalog_hide_unlearned"))
+    hideUnlearned.label = hideUnlearnedLabel
+    hideUnlearned:SetScript("OnClick", function() Catalog:SetStatusFilter("unlearned") end)
+    hideUnlearned.fpGamepadActivate = function() Catalog:SetStatusFilter("unlearned") end
+
+    local unknownStatusHint = recipes:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    unknownStatusHint:SetPoint("LEFT", hideUnlearned, "RIGHT", 8, 0)
+    unknownStatusHint:SetPoint("RIGHT", -8, 0)
+    unknownStatusHint:SetJustifyH("LEFT")
+    unknownStatusHint:SetText(L("catalog_unknown_status_visible"))
+
+    local acquisitionLabel = recipes:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    acquisitionLabel:SetPoint("TOPLEFT", 10, -66)
+    acquisitionLabel:SetText(L("catalog_acquisition_filter"))
+    acquisitionLabel:SetTextColor(unpack(COLORS.muted))
+    local function acquisitionButton(anchor, width, label, filter)
+        local button = createTextButton(recipes, 24)
+        button:SetPoint("LEFT", anchor, "RIGHT", 7, 0)
+        button:SetWidth(width)
+        local text = button:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        text:SetPoint("CENTER")
+        text:SetText(label)
+        button.label = text
+        button:SetScript("OnClick", function() Catalog:SetAcquisitionFilter(filter) end)
+        button.fpGamepadActivate = function() Catalog:SetAcquisitionFilter(filter) end
+        return button
+    end
+    local acquisitionAll = acquisitionButton(acquisitionLabel, 48, L("catalog_all"), "all")
+    local acquisitionTrainer = acquisitionButton(acquisitionAll, 72,
+        L("catalog_source_trainer"), "trainer")
+    local acquisitionItem = acquisitionButton(acquisitionTrainer, 104,
+        L("catalog_source_item"), "recipe_item")
+    self.hideLearnedButton, self.hideUnlearnedButton = hideLearned, hideUnlearned
+    self.acquisitionAllButton = acquisitionAll
+    self.acquisitionTrainerButton = acquisitionTrainer
+    self.acquisitionItemButton = acquisitionItem
+    self.recipeFilterControls = {
+        hideLearned, hideUnlearned, acquisitionAll, acquisitionTrainer, acquisitionItem,
+    }
+
     self.recipeRows = {}
     for index = 1, 20 do
         local button = createTextButton(recipes, 50)
-        button:SetPoint("TOPLEFT", 8, -34 - (index - 1) * 54)
+        button:SetPoint("TOPLEFT", 8, -92 - (index - 1) * 54)
         button:SetPoint("RIGHT", -22, 0)
         local rowIcon = button:CreateTexture(nil, "ARTWORK")
         rowIcon:SetSize(38, 38)
@@ -826,12 +1159,12 @@ function Catalog:Attach(parent)
         self.recipeRows[index] = button
     end
     local recipeEmpty = recipes:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-    recipeEmpty:SetPoint("TOPLEFT", 14, -50)
+    recipeEmpty:SetPoint("TOPLEFT", 14, -106)
     recipeEmpty:SetPoint("RIGHT", -14, 0)
     recipeEmpty:SetTextColor(unpack(COLORS.muted))
     self.recipeEmpty = recipeEmpty
     local recipeSlider = createSlider(recipes)
-    recipeSlider:SetPoint("TOPRIGHT", -4, -36)
+    recipeSlider:SetPoint("TOPRIGHT", -4, -94)
     recipeSlider:SetPoint("BOTTOMRIGHT", -4, 10)
     recipeSlider:SetScript("OnValueChanged", function(self, value)
         if self.updating then return end
