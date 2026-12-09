@@ -4,10 +4,10 @@ local _, Data = ...
 Data.ItemSearchData = {
     manifest = {
         source = "WoW client ItemSparse",
-        version = "1.60.1.71139",
+        version = "1.60.1.71346",
         locales = {
-            ruRU = {sha256="06b802dba4eafd8229077558e837c098d2a5971154a44dfe574b28ea0e61cca7",itemCount=19403},
-            enUS = {sha256="04ef3ef49aed8f98b0ffe357f980b08afd6e32b62ef592afe03e620ab95e6648",itemCount=19403},
+            ruRU = {sha256="6f6435a67530e7ca80ddcad4f59eb65efdab88ce6d3190cbedfe23cf54d1e1a8",itemCount=19403},
+            enUS = {sha256="ee39b661e1d932df33a8833bb4fb515ebd393e1672e6881fca7bdb6b0ac024e7",itemCount=19403},
         },
     },
     items = {
