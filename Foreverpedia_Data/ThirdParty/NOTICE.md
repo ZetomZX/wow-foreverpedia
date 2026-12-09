@@ -23,4 +23,19 @@ the CMaNGOS Classic content database at commit
 Corresponding source: <https://github.com/Rockjaw-Bonesnapper-Co/itemtree-era-sources>.
 WoW Forever may differ; observed trainers stored locally take precedence.
 
+## EG Link trainer observations
+
+Data from [Efficient Games](https://efficient.games), licensed under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+The source is [EG Link output for WoW Forever](https://github.com/JIVESCORP/eg-link-output-wowf/tree/af8630288080eb3b65c1f131ed19fe21afec1a98).
+
+The `trainerObservations` section of `Recipes.lua` is an adaptation of the
+source trainer snapshots for builds `1.60.1.71139`, `1.60.1.71309` and
+`1.60.1.71346`. Foreverpedia filters the data to exact trainer NPC and recipe
+spell IDs, encodes skill requirements numerically, and keeps the newest
+observation for each NPC–recipe pair. The transform omits game text,
+prices, locations and other source fields. Each row points to its original
+observation build, and the section records the source commit and SHA-256
+hashes. The EG Link-derived records remain available under CC BY 4.0.
+
 AtlasLoot is not used by this release.

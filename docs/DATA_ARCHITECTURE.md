@@ -122,10 +122,20 @@ requirement, and the trivial-skill fields describe crafting difficulty.
 The pinned Forever DB2 exports for builds `70959` and `71139` provide no
 NPC-to-recipe trainer table. The pinned QuestieDB Forever `1.1.6` contract and
 snapshot expose NPC flags and item/quest relations without a mapping from NPC
-to taught recipe ID and required rank. No confirmed Forever trainer rows are
-built from these inputs. Such an import requires a versioned source with
-explicit NPC IDs, taught spell IDs (or verifiable teaching spells), and skill
-requirements. Historical mappings still come from CMaNGOS commit
+to taught recipe ID and required rank. The generator instead reads the
+CC BY 4.0 EG Link trainer snapshots pinned in `tools/build_recipe_database.py`.
+It verifies every raw JSON checksum and imports services only when the exact
+numeric spell ID matches a recipe in the selected DB2 indexes. The newest
+observation build wins for each NPC–recipe pair. Missing rows in a newer
+snapshot leave older observations available. The runtime exposes the original
+observation build independently from the DB2 build.
+
+EG Link's numeric `skillRank` becomes a requirement for a particular skill
+only when the associated skill label matches a known profession. An unresolved
+skill leaves the trainer source intact and does not determine the catalog
+requirement. The shipped index contains numeric data and provenance.
+The [third-party notice](../Foreverpedia_Data/ThirdParty/NOTICE.md) records the
+source, license and transform. Historical mappings still come from CMaNGOS commit
 `22b51464f1625f6ef6275771de1f5466c6f5d19e` and retain their Classic Era label.
 
 The local trainer collector records an observation only when the game's
@@ -172,8 +182,10 @@ The catalog uses a recipe's required profession rank for display, sorting and
 the inclusive minimum/maximum filters. It does not compare the requirement to
 the current character's rank or infer availability from it.
 The primary requirement uses the teaching item, then the confirmed automatic
-threshold, then an exact trainer observation. A Classic Era trainer requirement
-is a labelled fallback. With older data packages, generic
+threshold, then the lowest confirmed trainer threshold from EG Link or local
+observations. For the same NPC and recipe, a newer EG Link build can replace
+an older local observation. Local observations win a same-build tie.
+A Classic Era trainer requirement is a labelled fallback. With older data packages, generic
 `SkillLineAbility` requirements are ignored and automatic learning is unknown
 unless the package includes the explicit index.
 

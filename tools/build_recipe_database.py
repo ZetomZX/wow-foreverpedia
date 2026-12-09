@@ -3,16 +3,20 @@
 
 from __future__ import annotations
 
+import argparse
 import csv
 import gzip
 import hashlib
+import json
+import re
+import tomllib
 from collections import defaultdict
 from pathlib import Path
-import re
+from urllib.request import urlopen
 
 
 ROOT = Path(__file__).resolve().parents[1]
-CLIENT_BUILD = "1.60.1.71139"
+CLIENT_BUILD = tomllib.loads((ROOT / "release.toml").read_text(encoding="utf-8"))["release"]["client_build"]
 LOCALE = "ruRU"
 SOURCE_DIR = ROOT / "vendor" / "wago" / CLIENT_BUILD
 TABLES = (
@@ -22,10 +26,23 @@ TABLES = (
 CMANGOS_COMMIT = "22b51464f1625f6ef6275771de1f5466c6f5d19e"
 CMANGOS_SHA256 = "4f92db520868ab4e566726f68b5b2e380ae781209beaf22237b4f7f04600d0c0"
 CMANGOS_PATH = ROOT / "vendor" / "cmangos" / "ClassicDB_1_12_1_z2815.sql.gz"
+EG_LINK_COMMIT = "af8630288080eb3b65c1f131ed19fe21afec1a98"
+EG_LINK_DUMPS = {
+    "1.60.1.71139": "4a896ee0c560a8b4d73b5ba675fd546100f7872d6edcc90ed7980835910d20dd",
+    "1.60.1.71309": "2ba484f6b855288b44ecc97a0510c142f7614fb3f834d4f6a51251f6ba599ca2",
+    "1.60.1.71346": "338992569aa93032a515daa4b452517264342bed6f13264290ac459f9676184b",
+}
+EG_LINK_BUILDS = sorted(EG_LINK_DUMPS, key=lambda version: tuple(map(int, version.split("."))))
 
 # Primary professions plus the Classic secondary crafting skills. Descendant
 # skill lines are mapped back to these roots through SkillLine.ParentSkillLineID.
-PROFESSION_ROOTS = {40, 129, 164, 165, 171, 182, 185, 186, 197, 202, 333, 356, 393}
+PROFESSION_SKILLS = {
+    "poisons": 40, "first aid": 129, "blacksmithing": 164, "leatherworking": 165,
+    "alchemy": 171, "herbalism": 182, "cooking": 185, "mining": 186,
+    "tailoring": 197, "engineering": 202, "enchanting": 333, "fishing": 356,
+    "skinning": 393,
+}
+PROFESSION_ROOTS = set(PROFESSION_SKILLS.values())
 # SkillLineAbility DB2's AutomaticSkillRank method.
 AUTOMATIC_SKILL_RANK = 1
 
@@ -45,6 +62,66 @@ def read_csv(path: Path) -> list[dict[str, str]]:
 
 def client_manifest(source_dir: Path = SOURCE_DIR) -> dict[str, str]:
     return {table: sha256(source_dir / f"{table}.csv") for table in TABLES}
+
+
+def read_eg_link_dumps(vendor_dir: Path, *, fetch: bool = False) -> dict[str, dict]:
+    """Load exact versioned inputs, optionally fetching missing local copies."""
+    dumps = {}
+    for build in EG_LINK_BUILDS:
+        expected_hash = EG_LINK_DUMPS[build]
+        path = vendor_dir / f"EG-Link-WoW-Forever-{build}-trainers.json"
+        download = fetch and not path.exists()
+        if download:
+            url = ("https://raw.githubusercontent.com/JIVESCORP/eg-link-output-wowf/"
+                   f"{EG_LINK_COMMIT}/data/wowf/{build}/trainers.json")
+            with urlopen(url, timeout=30) as response:
+                raw = response.read()
+        else:
+            if not path.is_file():
+                raise FileNotFoundError(f"{path} is missing; rerun with --fetch-trainers")
+            raw = path.read_bytes()
+        if hashlib.sha256(raw).hexdigest() != expected_hash:
+            raise ValueError(f"EG Link trainer checksum mismatch: {path}")
+        payload = json.loads(raw)
+        meta = payload["meta"]
+        if (meta["product"], meta["dataset"], meta["schemaVersion"],
+                meta["clientBuild"], meta["license"]) != ("wowf", "trainers", 1, build, "CC BY 4.0"):
+            raise ValueError(f"unexpected EG Link trainer metadata: {path}")
+        dumps[build] = payload["trainers"]
+        if download:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(raw)
+    return dumps
+
+
+def build_eg_link_trainers(
+    source_dir: Path, recipe_spells: set[int], dumps: dict[str, dict],
+) -> dict[int, list[tuple[int, int, int, int]]]:
+    """Return exact spell -> (NPC, required skill ID, skill rank, dump index) rows."""
+    skills = dict(PROFESSION_SKILLS)
+    for row in read_csv(source_dir / "SkillLine.csv"):
+        skill_id = int(row["ID"])
+        if skill_id in PROFESSION_ROOTS and row["DisplayName_lang"]:
+            skills[row["DisplayName_lang"].strip().casefold()] = skill_id
+    by_spell: dict[int, dict[int, tuple[int, int, int, int]]] = defaultdict(dict)
+    for dump_index, build in enumerate(EG_LINK_BUILDS, 1):
+        for npc_key, trainer in dumps.get(build, {}).items():
+            npc_id = int(npc_key)
+            if npc_id <= 0:
+                continue
+            for spell_key, service in trainer["services"].items():
+                spell = int(spell_key)
+                service_id = service.get("spellId")
+                if spell not in recipe_spells or type(service_id) is not int or service_id != spell:
+                    continue
+                rank = service.get("skillRank")
+                if type(rank) is not int or rank < 0:
+                    rank = 0
+                skill_name = service.get("skill")
+                skill = skills.get(skill_name.strip().casefold(), 0) if isinstance(skill_name, str) else 0
+                # Whole rows replace older observations for the same NPC and spell.
+                by_spell[spell][npc_id] = (npc_id, skill if rank else 0, rank, dump_index)
+    return {spell: sorted(trainers.values()) for spell, trainers in sorted(by_spell.items())}
 
 
 def build_index(
@@ -439,6 +516,9 @@ def build_lua(
     trainer_names: dict[int, tuple[str, str | None]] | None = None,
     class_abilities: dict[int, list[tuple[int, int, int, int]]] | None = None,
     automatic_learning: set[int] | None = None,
+    *,
+    client_build: str = CLIENT_BUILD,
+    eg_link_trainers: dict[int, list[tuple[int, int, int, int]]] | None = None,
 ) -> str:
     learning = learning or {}
     requirements = requirements or {}
@@ -457,7 +537,7 @@ def build_lua(
         "Data.RecipeData = {",
         "    manifest = {",
         f"        source = {lua_string('WoW client DB2')},",
-        f"        version = {lua_string(CLIENT_BUILD)},",
+        f"        version = {lua_string(client_build)},",
         f"        locale = {lua_string(LOCALE)},",
         f"        sha256 = {lua_string(combined_hash)},",
         f"        reagentCount = {len(reagent_index)},",
@@ -483,7 +563,24 @@ def build_lua(
         trainers = ",".join("{%d,%d}" % value for value in sources["trainers"])
         items = ",".join("{%d,%d,%d}" % value for value in sources["items"])
         lines.append(f"        [{spell_id}] = {{trainers={{{trainers}}},items={{{items}}}}},")
-    lines.extend(["    },", "    automaticLearning = {"])
+    lines.append("    },")
+    if eg_link_trainers is not None:
+        lines.extend([
+            "    -- Adapted from Efficient Games EG Link (CC BY 4.0). See ThirdParty/NOTICE.md.",
+            "    trainerObservations = {",
+            '        source = "Efficient Games (EG Link)",',
+            '        license = "CC BY 4.0",',
+            f"        commit = {lua_string(EG_LINK_COMMIT)},",
+            "        dumps = {",
+        ])
+        for build in EG_LINK_BUILDS:
+            lines.append(f"            {{ build = {lua_string(build)}, sha256 = {lua_string(EG_LINK_DUMPS[build])} }},")
+        lines.extend(["        },", "        recipes = {"])
+        for spell_id, trainers in sorted(eg_link_trainers.items()):
+            encoded = ",".join("{%d,%d,%d,%d}" % row for row in trainers)
+            lines.append(f"            [{spell_id}] = {{{encoded}}},")
+        lines.extend(["        },", "    },"])
+    lines.append("    automaticLearning = {")
     for spell_id in sorted(automatic_learning):
         lines.append(f"        [{spell_id}] = true,")
     lines.extend(["    },", "    requirements = {"])
@@ -513,7 +610,7 @@ def build_lua(
     lines.extend(["    },", "}", "", "Data.ClassAbilityData = {", "    manifest = {"])
     lines.extend([
         f"        source = {lua_string('WoW client DB2')},",
-        f"        version = {lua_string(CLIENT_BUILD)},",
+        f"        version = {lua_string(client_build)},",
         f"        sha256 = {lua_string(combined_hash)},",
         f"        itemCount = {len(class_abilities)},",
         f"        relationCount = {sum(map(len, class_abilities.values()))},",
@@ -528,7 +625,11 @@ def build_lua(
 
 
 def generate(
-    source_dir: Path, output_path: Path, cmangos_path: Path = CMANGOS_PATH
+    source_dir: Path, output_path: Path, cmangos_path: Path = CMANGOS_PATH,
+    *,
+    client_build: str = CLIENT_BUILD,
+    vendor_dir: Path = ROOT / "vendor",
+    fetch_trainers: bool = False,
 ) -> dict[int, list[tuple[int, int, int, int]]]:
     missing = [table for table in TABLES if not (source_dir / f"{table}.csv").is_file()]
     if missing:
@@ -536,6 +637,9 @@ def generate(
     index, professions = build_index(source_dir)
     class_abilities = build_class_ability_index(source_dir)
     recipe_spells = {recipe[0] for recipes in index.values() for recipe in recipes}
+    eg_link_trainers = build_eg_link_trainers(
+        source_dir, recipe_spells, read_eg_link_dumps(vendor_dir, fetch=fetch_trainers),
+    )
     trainers, trainer_requirements, trainer_names = cmangos_trainer_data(
         cmangos_path, recipe_spells
     )
@@ -554,6 +658,7 @@ def generate(
         build_lua(
             index, professions, hashes, learning, requirements, trainer_names,
             class_abilities, automatic_learning=set(automatic_requirements),
+            client_build=client_build, eg_link_trainers=eg_link_trainers,
         ),
         encoding="utf-8", newline="\n"
     )
@@ -561,8 +666,16 @@ def generate(
 
 
 if __name__ == "__main__":
-    index = generate(SOURCE_DIR, ROOT / "Foreverpedia_Data" / "Recipes.lua")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--client-build", default=CLIENT_BUILD, help="directory name under vendor/wago")
+    parser.add_argument("--output", type=Path, default=ROOT / "Foreverpedia_Data" / "Recipes.lua")
+    parser.add_argument("--fetch-trainers", action="store_true", help="download missing pinned EG Link inputs")
+    args = parser.parse_args()
+    if not re.fullmatch(r"\d+(?:\.\d+){3}", args.client_build):
+        parser.error("--client-build must have four numeric components")
+    index = generate(ROOT / "vendor" / "wago" / args.client_build, args.output,
+                     client_build=args.client_build, fetch_trainers=args.fetch_trainers)
     print(
         f"Generated {sum(map(len, index.values()))} client recipe relations "
-        f"for {len(index)} reagents from build {CLIENT_BUILD}"
+        f"for {len(index)} reagents from build {args.client_build}"
     )

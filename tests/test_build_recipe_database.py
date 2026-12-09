@@ -102,6 +102,56 @@ class BuildRecipeDatabaseTests(unittest.TestCase):
         self.assertIn("[4508] = {trainers={{123,10}},items={{4597,1000,1}}}", lua)
         self.assertIn("[4508] = true", lua)
 
+    def test_eg_link_merges_exact_pairs_with_independent_build_provenance(self):
+        dumps = {
+            "1.60.1.71139": {
+                "10": {"services": {
+                    "4508": {"spellId": 4508, "skill": "Alchemy", "skillRank": 25},
+                    "1244645": {"spellId": 4508, "skill": "Alchemy", "skillRank": 25},
+                }},
+                "11": {"services": {
+                    "4508": {"spellId": 4508, "skill": "Alchemy", "skillRank": 30},
+                }},
+            },
+            "1.60.1.71346": {
+                "10": {"name": "excluded NPC text", "services": {
+                    "4508": {"spellId": 4508, "skill": "Alchemy", "skillRank": 50},
+                    "1249630": {"spellId": 1249630, "skill": "Unknown test skill", "skillRank": 40,
+                                "name": "excluded spell text", "costs": {"4": 123}},
+                }},
+            },
+        }
+        rows = BUILD_RECIPES.build_eg_link_trainers(
+            BUILD_RECIPES.SOURCE_DIR, {4508, 1244645, 1249630}, dumps,
+        )
+        self.assertEqual(rows, {4508: [(10, 171, 50, 3), (11, 171, 30, 1)],
+                                1249630: [(10, 0, 40, 3)]})
+        lua = BUILD_RECIPES.build_lua({}, {}, {}, client_build="1.60.1.71346",
+                                      eg_link_trainers=rows)
+        self.assertIn('version = "1.60.1.71346"', lua)
+        self.assertIn('build = "1.60.1.71139"', lua)
+        self.assertIn(BUILD_RECIPES.EG_LINK_COMMIT, lua)
+        self.assertIn("[4508] = {{10,171,50,3},{11,171,30,1}}", lua)
+        self.assertNotIn("excluded", lua)
+        self.assertNotIn("Unknown test skill", lua)
+        self.assertNotIn("costs", lua)
+
+    def test_pinned_eg_link_trainer_observations(self):
+        vendor_dir = ROOT / "vendor"
+        if not all((vendor_dir / f"EG-Link-WoW-Forever-{build}-trainers.json").is_file()
+                   for build in BUILD_RECIPES.EG_LINK_BUILDS):
+            self.skipTest("EG Link raw inputs are optional for offline tests; fetch with --fetch-trainers")
+        rows = BUILD_RECIPES.build_eg_link_trainers(
+            BUILD_RECIPES.SOURCE_DIR, self.spells, BUILD_RECIPES.read_eg_link_dumps(vendor_dir),
+        )
+        self.assertIn((2132, 171, 40, 3), rows[1249630])
+        self.assertIn((3347, 171, 40, 1), rows[1249630])
+        self.assertIn((3347, 171, 20, 1), rows[1230564])
+        self.assertIn((3347, 171, 120, 1), rows[1249631])
+        self.assertIn((3347, 171, 40, 1), rows[1249633])
+        self.assertNotIn(4508, rows)
+        self.assertNotIn(1244645, rows)
+
     def test_copper_axe_material_branches_are_not_crossed(self):
         self.assertIn((2657, 186, 2840, 1), self.index[2770])
         self.assertIn((2881, 165, 2318, 3), self.index[2934])

@@ -299,6 +299,40 @@ local function learnsAutomatically(recipeID)
     return data and data.automaticLearning and data.automaticLearning[recipeID] == true
 end
 
+local function egLinkTrainers(recipeID)
+    local data = ns.RecipeData and ns.RecipeData.trainerObservations
+    return data and data.recipes and data.recipes[recipeID], data and data.dumps
+end
+
+local function buildNumber(build)
+    return build and tonumber(tostring(build):match("%d+$"))
+end
+
+local function confirmedRecipeTrainers(recipeID)
+    local localTrainers = ns.Storage:GetRecipeTrainers(recipeID)
+    local imported, dumps = egLinkTrainers(recipeID)
+    if not imported then return localTrainers end
+
+    local trainers = {}
+    for npcID, trainer in pairs(localTrainers or {}) do trainers[npcID] = trainer end
+    for _, row in ipairs(imported) do
+        local npcID, skillID, rank, dumpIndex = unpack(row)
+        local dump = dumps and dumps[dumpIndex]
+        local localTrainer = trainers[npcID]
+        local localBuild = localTrainer and buildNumber(localTrainer.clientBuild)
+        local importBuild = dump and buildNumber(dump.build)
+        if importBuild and (not localBuild or importBuild > localBuild) then
+            trainers[npcID] = {
+                clientBuild = dump.build,
+                egLink = true,
+                requiredSkillRank = rank > 0 and skillID > 0 and rank or nil,
+                requiredProfessionID = skillID > 0 and skillID or nil,
+            }
+        end
+    end
+    return trainers
+end
+
 local function recipeRequirement(recipeID)
     local data = ns.RecipeData
     local requirement = data and data.requirements and data.requirements[recipeID]
@@ -308,15 +342,19 @@ local function recipeRequirement(recipeID)
             or (requirement[3] == 3 and learnsAutomatically(recipeID))) then
         return unpack(requirement)
     end
-    local lowestRank, lowestSkill
-    for _, trainer in pairs(ns.Storage:GetRecipeTrainers(recipeID) or {}) do
-        local rank, skill = trainer.requiredSkillRank, trainer.requiredProfessionName
-        if rank and skill and (not lowestRank or rank < lowestRank
-                or (rank == lowestRank and skill < lowestSkill)) then
-            lowestRank, lowestSkill = rank, skill
+    local best, bestNpcID
+    for npcID, trainer in pairs(confirmedRecipeTrainers(recipeID) or {}) do
+        local rank = trainer.requiredSkillRank
+        if rank and (trainer.requiredProfessionID or trainer.requiredProfessionName)
+                and (not best or rank < best.requiredSkillRank
+                    or (rank == best.requiredSkillRank and npcID < bestNpcID)) then
+            best, bestNpcID = trainer, npcID
         end
     end
-    if lowestRank then return nil, lowestRank, 4, lowestSkill end
+    if best then
+        return best.requiredProfessionID, best.requiredSkillRank, best.egLink and 5 or 4,
+            best.requiredProfessionName
+    end
     if requirement and requirement[3] == 2 then return unpack(requirement) end
 end
 
@@ -701,7 +739,7 @@ local function recipeLearningSources(recipeID)
 
     if learnsAutomatically(recipeID) then add({ kind = "automatic" }) end
 
-    local observed = ns.Storage:GetRecipeTrainers(recipeID)
+    local observed = confirmedRecipeTrainers(recipeID)
     for npcID, trainer in pairs(observed or {}) do
         add({
             kind = "trainer",
@@ -710,10 +748,12 @@ local function recipeLearningSources(recipeID)
             npcID = npcID,
             locations = entityLocations(NpcDB, npcID),
             price = trainer.price,
-            observed = true,
+            observed = not trainer.egLink,
             observedBuild = trainer.clientBuild,
+            provenance = trainer.egLink and L("catalog_eg_link_trainer", trainer.clientBuild) or nil,
             requiredSkillRank = trainer.requiredSkillRank,
-            requiredProfessionName = trainer.requiredProfessionName,
+            requiredProfessionName = trainer.requiredProfessionName
+                or (trainer.requiredProfessionID and ns.GetProfessionName(trainer.requiredProfessionID)),
         }, "trainer:" .. npcID)
     end
 
@@ -1170,6 +1210,7 @@ function Provider:GetProfessionCatalog()
         local learning = data.learning and data.learning[recipeID]
         local trainers = ns.Storage:GetRecipeTrainers(recipeID)
         local hasTrainer = (trainers and next(trainers)) ~= nil
+            or #(egLinkTrainers(recipeID) or {}) > 0
             or #(learning and learning.trainers or {}) > 0
         local hasRecipeItem = #(learning and learning.items or {}) > 0
         local automatic = learnsAutomatically(recipeID)

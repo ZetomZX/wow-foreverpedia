@@ -11,6 +11,8 @@ and the project uses semantic version numbers for public releases.
 
 ### Added
 
+- Added trainer observations from Efficient Games EG Link with the observed
+  skill rank and client build.
 - Added a Professions book tab with a searchable recipe catalog, an optional
   character-profession filter, and separate result, ingredient, and learning
   details. Open a result or ingredient and use Back to return to the recipe.

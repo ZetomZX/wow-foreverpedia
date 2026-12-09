@@ -150,7 +150,7 @@ Forever trainer visits are saved locally when the game exposes the exact
 recipe spell ID. Generate the indexes, test, and package with:
 
 ```powershell
-python tools/build_recipe_database.py
+python tools/build_recipe_database.py --fetch-trainers
 python tools/build_search_database.py
 python tools/build_source_database.py
 python tools/build_questie_snapshot.py
@@ -161,6 +161,13 @@ python tools/package_release.py
 Runtime Lua specs are also executed automatically when a `lua` interpreter is
 available on `PATH`; the Python suite still validates module load order on
 machines without one.
+
+To generate `Recipes.lua` from another pinned DB2 export directory under
+`vendor/wago`, pass `--client-build`, for example
+`python tools/build_recipe_database.py --client-build 1.60.1.71346 --fetch-trainers`.
+The generated DB2 version follows this option. EG Link observation builds
+follow their own pins. Omit `--fetch-trainers` for offline builds after the
+inputs are cached. Use `--output` to generate a verification copy.
 
 To regenerate the section bookmark art on Windows, run
 `./tools/build_section_bookmarks.ps1`. The optional `-PreviewPath` argument
