@@ -157,6 +157,11 @@ Runtime Lua specs are also executed automatically when a `lua` interpreter is
 available on `PATH`; the Python suite still validates module load order on
 machines without one.
 
+To regenerate the section bookmark art on Windows, run
+`./tools/build_section_bookmarks.ps1`. The optional `-PreviewPath` argument
+writes a PNG showing both locales and selected states. The preview uses a
+desktop font. The addon displays the labels in the game's interface font.
+
 The package step verifies QuestieDB `1.1.6`, its compact fallback snapshot,
 producer commit and SHA-256,
 the DB2 inputs, the generated client-name search index, the Linen Cloth

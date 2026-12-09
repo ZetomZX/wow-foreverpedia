@@ -31,6 +31,8 @@ and the project uses semantic version numbers for public releases.
 - Simplified learned-status details and stopped showing unknown output
   quantities as `×?`; ingredient quantity markers remain unchanged.
 - Labeled the skill range above the recipe list.
+- Restyled the Items and Professions tabs as ribbon bookmarks with vertical
+  labels and a gold pointer for the active section.
 
 ### Fixed
 

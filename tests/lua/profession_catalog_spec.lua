@@ -15,6 +15,8 @@ local frameMethods = {
     SetPoint = function(self, ...) self.point = { ... } end,
     SetTexture = function(self, texture) self.texture = texture end,
     SetTexCoord = function(self, ...) self.texCoords = { ... } end,
+    SetRotation = function(self, radians) self.rotation = radians end,
+    SetVertexColor = function(self, ...) self.vertexColor = { ... } end,
     SetSize = function(self, width, height) self.width, self.height = width, height end,
     SetHeight = function(self, height) self.height = height end,
     SetWidth = function(self, width) self.width = width end,
@@ -253,11 +255,30 @@ assert(#dropGroups[1].entries == 2 and #dropGroups[2].entries == 1,
 
 ui:OpenItem("item:7", 7)
 assert(ui.section == "items" and not catalog.root:IsShown())
+local itemsTab = catalog.sectionButtons.items
+local professionsTab = catalog.sectionButtons.professions
+itemsTab.GetCenter = function() return 40, -66 end
+professionsTab.GetCenter = function() return 40, -226 end
+for _, tab in ipairs({ itemsTab, professionsTab }) do
+    assert(tab.label.rotation == -math.pi / 2 and tab.icon.texture == tab.ribbon.texture,
+        "bookmark labels rotate clockwise and the art comes from the shared texture")
+    assert(tab:GetWidth() >= 48 and tab:GetHeight() >= 108, "bookmarks retain a full-size hit area")
+end
+assert(itemsTab.label:GetText() == "Items" and professionsTab.label:GetText() == "Professions")
+assert(itemsTab.ribbon.texCoords[1] == 0.5 and professionsTab.ribbon.texCoords[1] == 0)
+itemsTab:GetScript("OnEnter")(itemsTab)
+assert(GameTooltip:IsShown() and GameTooltip:GetText() == "Items")
+itemsTab:GetScript("OnLeave")(itemsTab)
+assert(not GameTooltip:IsShown())
 ui:SetTab("sources")
 ui.frame.searchBox:SetText("previous item query")
 ui.expandedGroups.example = true
 catalog.sectionButtons.professions:Click()
 assert(ui.section == "professions" and not ui.frame.searchBox:IsShown())
+assert(professionsTab.ribbon.texCoords[1] == 0.5 and itemsTab.ribbon.texCoords[1] == 0
+    and professionsTab.icon.vertexColor[1] == namespace.Theme.colors.gold[1]
+    and itemsTab.icon.vertexColor[1] == namespace.Theme.colors.muted[1],
+    "switching sections moves the pointed gold ribbon and changes the icon tints")
 assert(catalog.filter == "all" and #catalog.visibleProfessions == 2 and #catalog.visibleRecipes == 0)
 local minimumLabel = catalog.minSkillBox.point[2]
 local maximumLabel = catalog.maxSkillBox.point[2]
@@ -271,6 +292,8 @@ local savedDB = ForeverpediaDB
 ForeverpediaDB = { language = "ruRU", languageMode = "manual" }
 assert(namespace.L("catalog_skill") == "Навык" and namespace.L("catalog_skill_min") == "Мин."
     and namespace.L("catalog_skill_max") == "Макс." and namespace.L("catalog_filters") == "Фильтры")
+assert(namespace.L("catalog_items_tab") == "Предметы"
+    and namespace.L("catalog_professions_tab") == "Профессии")
 ForeverpediaDB = savedDB
 catalog.recipePanel:SetHeight(465)
 catalog:Layout()
@@ -411,6 +434,21 @@ catalog.sectionButtons.professions:Click()
 assert(catalog.query == "cloth" and catalog.filter == "mine")
 
 pad:FocusPane("list")
+pad:ToggleTopPanel()
+assert(pad:GetFocusedControl() == professionsTab)
+pad:Move("up")
+assert(pad:GetFocusedControl() == itemsTab)
+pad:Activate()
+assert(ui.section == "items" and ui.currentItemID == 7
+    and ui.frame.searchBox:GetText() == "previous item query")
+pad:Move("down")
+assert(pad:GetFocusedControl() == professionsTab)
+pad:Activate()
+assert(ui.section == "professions" and catalog.query == "cloth" and catalog.filter == "mine",
+    "the gamepad switches between bookmarks and restores both section states")
+
+pad:ToggleTopPanel()
+assert(pad:GetFocusedControl().fpCatalogIndex == 1)
 for _ = 1, 13 do pad:Move("down") end
 local focused = pad:GetFocusedControl()
 assert(focused.fpCatalogIndex == 14 and catalog.recipeOffset > 0,

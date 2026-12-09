@@ -6,6 +6,7 @@ local COLORS = ns.Theme.colors
 local setBackdrop = ns.Theme.SetBackdrop
 local FILTER_ARROW_UP = "Interface\\Buttons\\UI-ScrollBar-ScrollUpButton-Up"
 local FILTER_ARROW_DOWN = "Interface\\Buttons\\UI-ScrollBar-ScrollDownButton-Up"
+local SECTION_BOOKMARK_TEXTURE = "Interface\\AddOns\\Foreverpedia\\Media\\SectionBookmarks.tga"
 
 local Catalog = {
     filter = "all",
@@ -423,13 +424,11 @@ end
 function Catalog:UpdateSectionButtons(section)
     for key, button in pairs(self.sectionButtons or {}) do
         local active = key == section
-        button:SetBackdropBorderColor(active and COLORS.gold[1] or 0.24,
-            active and COLORS.gold[2] or 0.19,
-            active and COLORS.gold[3] or 0.12,
-            active and 1 or 0.80)
-        button.label:SetTextColor(unpack(active and COLORS.gold or COLORS.muted))
-        button:SetBackdropColor(unpack(active and COLORS.panel or COLORS.background))
-        button.marker:SetShown(active)
+        local color = active and COLORS.gold or COLORS.muted
+        -- The right half of the ribbon row has the active outline and pointer.
+        button.ribbon:SetTexCoord(active and 0.5 or 0, active and 1 or 0.5, 0, 160 / 256)
+        button.icon:SetVertexColor(unpack(color))
+        button.label:SetTextColor(unpack(color))
     end
 end
 
@@ -1031,36 +1030,40 @@ function Catalog:Attach(parent)
     self.parent = parent
 
     local rail = CreateFrame("Frame", nil, parent)
-    rail:SetWidth(72)
-    rail:SetHeight(240)
+    rail:SetSize(64, 306)
     self.rail = rail
     self.sectionButtons = {}
     local definitions = {
-        { key = "items", label = L("catalog_items_tab"), icon = 134941 },
-        { key = "professions", label = L("catalog_professions_tab"), icon = 136241 },
+        { key = "items", label = L("catalog_items_tab"), height = 132, iconX = 0 },
+        { key = "professions", label = L("catalog_professions_tab"), height = 160, iconX = 32 },
     }
-    for index, definition in ipairs(definitions) do
-        local button = createTextButton(rail, 108)
-        button:SetPoint("TOPLEFT", 0, -(index - 1) * 114)
-        button:SetPoint("RIGHT", 0, 0)
-        local icon = button:CreateTexture(nil, "ARTWORK")
-        icon:SetSize(36, 36)
-        icon:SetPoint("TOP", 0, -12)
-        icon:SetTexture(definition.icon)
-        local label = button:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-        label:SetPoint("TOPLEFT", icon, "BOTTOMLEFT", -12, -9)
-        label:SetPoint("TOPRIGHT", icon, "BOTTOMRIGHT", 12, -9)
+    local offset = 0
+    for _, definition in ipairs(definitions) do
+        local button = CreateFrame("Button", nil, rail)
+        button:SetSize(64, definition.height)
+        button:SetPoint("TOPLEFT", 0, -offset)
+        offset = offset + definition.height + 14
+        local ribbon = button:CreateTexture(nil, "ARTWORK")
+        ribbon:SetAllPoints()
+        ribbon:SetTexture(SECTION_BOOKMARK_TEXTURE)
+        local icon = button:CreateTexture(nil, "OVERLAY")
+        icon:SetSize(30, 30)
+        icon:SetPoint("CENTER", button, "TOPLEFT", 25, -25)
+        icon:SetTexture(SECTION_BOOKMARK_TEXTURE)
+        icon:SetTexCoord(definition.iconX / 128, (definition.iconX + 32) / 128, 176 / 256, 208 / 256)
+        local label = button:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        label:SetPoint("CENTER", button, "TOPLEFT", 25, -(definition.height + 33) / 2)
         label:SetJustifyH("CENTER")
-        label:SetWordWrap(true)
+        label:SetWordWrap(false)
         label:SetText(definition.label)
-        local marker = button:CreateTexture(nil, "OVERLAY")
-        marker:SetPoint("TOPRIGHT", 3, -18)
-        marker:SetPoint("BOTTOMRIGHT", 3, 18)
-        marker:SetWidth(4)
-        marker:SetColorTexture(unpack(COLORS.gold))
-        marker:Hide()
-        button.label = label
-        button.marker = marker
+        label:SetRotation(-math.pi / 2)
+        button.ribbon, button.icon, button.label = ribbon, icon, label
+        button:SetScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:SetText(self.label:GetText())
+            GameTooltip:Show()
+        end)
+        button:SetScript("OnLeave", function() GameTooltip:Hide() end)
         button:SetScript("OnClick", function() ns.UI:SetSection(definition.key) end)
         button.fpGamepadActivate = function() ns.UI:SetSection(definition.key) end
         self.sectionButtons[definition.key] = button
