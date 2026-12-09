@@ -17,15 +17,11 @@ function Draw-Polygon($graphics, $color, [int[]] $coordinates) {
 function Draw-Ribbon($graphics, [bool] $active) {
     $points = @(
         [Drawing.Point]::new(2, 6), [Drawing.Point]::new(6, 2),
-        [Drawing.Point]::new(44, 2), [Drawing.Point]::new(48, 6)
-        if ($active) {
-            [Drawing.Point]::new(48, 60), [Drawing.Point]::new(59, 71),
-            [Drawing.Point]::new(48, 82)
-        }
+        [Drawing.Point]::new(44, 2), [Drawing.Point]::new(48, 6),
         [Drawing.Point]::new(48, 156), [Drawing.Point]::new(25, 144),
         [Drawing.Point]::new(2, 156)
     )
-    $bounds = [Drawing.Rectangle]::new(1, 1, 61, 157)
+    $bounds = [Drawing.Rectangle]::new(1, 1, 49, 157)
     if ($active) {
         $edge = [Drawing.Color]::FromArgb(251, 191, 61)
         $light = [Drawing.Color]::FromArgb(50, 36, 16)
@@ -101,16 +97,20 @@ try {
             $view.InterpolationMode = [Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
             $view.TextRenderingHint = [Drawing.Text.TextRenderingHint]::AntiAliasGridFit
             for ($column = 0; $column -lt 4; $column++) {
+                $rail = 20 + 84 * $column
+                $panelEdge = [Drawing.SolidBrush]::new([Drawing.Color]::FromArgb(60, 42, 19))
+                try { $view.FillRectangle($panelEdge, $rail + 50, 20, 1, 306) }
+                finally { $panelEdge.Dispose() }
                 for ($tab = 0; $tab -lt 2; $tab++) {
-                    $left = 20 + 84 * $column
                     $top = @(20, 166)[$tab]
                     $height = @(132, 160)[$tab]
                     $active = $column % 2 -eq $tab
+                    $left = if ($active) { $rail - 5 } else { $rail }
                     $sourceX = if ($active) { 64 } else { 0 }
                     $color = if ($active) { [Drawing.Color]::FromArgb(242, 184, 69) }
                         else { [Drawing.Color]::FromArgb(179, 168, 145) }
-                    $view.DrawImage($atlas, [Drawing.Rectangle]::new($left, $top, 64, $height),
-                        $sourceX, 0, 64, 160, [Drawing.GraphicsUnit]::Pixel)
+                    $view.DrawImage($atlas, [Drawing.Rectangle]::new($left, $top, 50, $height),
+                        $sourceX, 0, 50, 160, [Drawing.GraphicsUnit]::Pixel)
                     $view.TranslateTransform($left + 10, $top + 10)
                     if ($tab -eq 0) { Draw-Book $view $color } else { Draw-Professions $view $color }
                     $view.ResetTransform()
