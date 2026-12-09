@@ -24,20 +24,21 @@ class BuildRecipeDatabaseTests(unittest.TestCase):
 
     def test_linen_has_complete_cross_profession_uses(self):
         recipes = self.index[2589]
-        self.assertGreaterEqual(len(recipes), 12)
-        self.assertEqual(len(recipes), 12)
+        self.assertEqual(len(recipes), 14)
         self.assertIn((2963, 197, 2996, 2), recipes)
         self.assertIn((2737, 164, 2844, 2), recipes)
         self.assertIn((3275, 129, 1251, 1), recipes)
         self.assertIn((3919, 202, 4358, 1), recipes)
         self.assertIn((8339, 202, 6714, 1), recipes)
+        self.assertIn((1266893, 202, 260784, 1), recipes)
+        self.assertIn((1266906, 202, 260793, 1), recipes)
         self.assertNotIn((3115, 164, 3239, 1), recipes)
 
     def test_generated_manifest_is_pinned(self):
         lua = BUILD_RECIPES.build_lua(
             {2589: self.index[2589]}, self.professions, BUILD_RECIPES.client_manifest()
         )
-        self.assertIn('version = "1.60.1.71139"', lua)
+        self.assertIn('version = "1.60.1.71346"', lua)
         self.assertIn('[197] = "Портняжное дело"', lua)
         self.assertIn('[197] = 136249', lua)
         self.assertIn('[3276] = {{2589,2}}', lua)

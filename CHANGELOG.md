@@ -9,45 +9,37 @@ and the project uses semantic version numbers for public releases.
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-09
+
 ### Added
 
-- Added trainer observations from Efficient Games EG Link with the observed
-  skill rank and client build.
-- Added a Professions book tab with a searchable recipe catalog, an optional
-  character-profession filter, and separate result, ingredient, and learning
-  details. Open a result or ingredient and use Back to return to the recipe.
-- Added learned-status and acquisition-type filters to the profession catalog;
-  recipes with unknown learned status remain visible when status filters are on.
-- Recipe lists are now ordered by required profession skill, and recipe-item
-  creature sources are grouped into independently expandable zones with
-  clickable verified map locations.
-- Added inclusive minimum and maximum profession-skill filters, a switch for
-  hiding recipes without a recorded acquisition method, and recipe-item filters
-  for open-world drops, dungeon drops, vendors, and quests.
-- Added green recipe-list frames for confirmed learned recipes.
-- Recipe lists, details, and crafting-tree nodes distinguish recipes the
-  current character has learned, has not learned, or cannot yet confirm.
-  Recipes with the same output retain separate statuses.
+- Added a searchable Professions catalog alongside the Items section. Browse
+  all professions or your character's professions, see each recipe's result,
+  ingredients and learning sources, and return from related item pages with
+  Back. Both sections have ribbon bookmarks and support gamepad navigation.
+- Recipes sort by required profession skill. Use the minimum and maximum
+  fields and the Filters menu to narrow the list by learned status, learning
+  method, or recipe-item source. You can also hide recipes without a known
+  source.
+- The catalog, recipe details, and crafting chains show whether the current
+  character has learned a recipe. Learned recipes have a green frame in the
+  catalog. Opening a profession refreshes the status, which is saved per
+  character and recipe.
+- Recipe-item creature drops are grouped by expandable zones. Verified
+  locations open the in-game map.
 
 ### Changed
 
-- Consolidated recipe visibility, learning-method, and actual-source filters
-  into a compact, gamepad-accessible menu while leaving skill bounds visible.
-- Simplified learned-status details and stopped showing unknown output
-  quantities as `×?`; ingredient quantity markers remain unchanged.
-- Labeled the skill range above the recipe list.
-- Restyled the Items and Professions tabs as ribbon bookmarks with vertical
-  labels and a gold pointer for the active section.
-
-### Fixed
-
-- Replaced missing filter arrow and selection glyphs with built-in game textures.
-- Refreshed learned recipe status when opening a profession and saved it per
-  character across addon updates.
-- Identified recipes learned automatically from client data, added an automatic
-  learning filter, and left unconfirmed skill requirements blank in the data.
-- Matched local trainer observations by exact recipe spell ID and kept
-  Classic Era trainer requirements labelled as historical.
+- The catalog identifies recipes learned automatically from client data and
+  shows unknown skill requirements when no reliable threshold is recorded.
+  Local trainer observations use the exact recipe ID, and Classic Era
+  trainer information is labelled as historical.
+- Updated the bundled recipe data and bilingual item search from WoW Forever
+  build `1.60.1.71139` to `1.60.1.71346`. Search covers 19,403 items per
+  language, and the crafting index contains 8,479 links for 593 reagents.
+- Added 1,333 WoW Forever trainer–recipe links covering 378 recipes and 68
+  trainers, adapted from Efficient Games EG Link observations. Trainer
+  records retain the build in which they were observed.
 
 ## [0.9.6] - 2026-11-26
 

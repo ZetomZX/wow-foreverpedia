@@ -200,6 +200,9 @@ def verify_client_recipes(source_dir: Path, generated_path: Path) -> dict[str, s
         "[1245246] = true",
         "[1245250] = true",
         "[7183] = true",
+        'source = "Efficient Games (EG Link)"',
+        'license = "CC BY 4.0"',
+        "[1249630] = {{2132,171,40,3}",
         "[4508] = {171,50,1}",
         "[27832] = {164,300,1}",
         "Data.ClassAbilityData = {",
@@ -506,7 +509,12 @@ def build_release() -> tuple[Path, Path]:
             "name": "CMaNGOS Classic DB",
             "commit": CMANGOS_COMMIT,
             "sourceSha256": CMANGOS_SHA256,
-            "confidence": "historical Classic Era; augmented by local Forever observations",
+            "confidence": "historical Classic Era",
+        },
+        "foreverTrainerSources": {
+            "name": "Efficient Games (EG Link)",
+            "license": "CC BY 4.0",
+            "provenance": "Foreverpedia_Data/ThirdParty/NOTICE.md",
         },
         "fishingSources": {
             "name": "CMaNGOS Classic DB fishing_loot_template + fishing-hole gameobject_loot_template",

@@ -11,7 +11,7 @@ Source: <https://github.com/Questie/QuestieDB>
 `Recipes.lua`, including its recipe and class-ability reagent indexes, is
 generated from the WoW Forever client DB2 tables
 `SpellReagents`, `SpellEffect`, `SkillLineAbility`, `SkillLine`, `ItemEffect`,
-`ItemXItemEffect`, and `ItemSparse`, build `1.60.1.71139`, locale `ruRU`, exported
+`ItemXItemEffect`, and `ItemSparse`, build `1.60.1.71346`, locale `ruRU`, exported
 through wago.tools. `Search.lua` uses the `ruRU` and `enUS` exports of
 `ItemSparse` for the same build.
 

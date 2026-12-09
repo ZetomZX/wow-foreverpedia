@@ -24,7 +24,7 @@ the snapshot's quests, objects, vendors, containers, and creature sources.
 Updating either Foreverpedia addon does not touch observations in
 `ForeverpediaDB`.
 The complete reagent index is generated directly from the WoW Forever client
-DB2 tables for build `1.60.1.71139`, so recipes do not depend on the
+DB2 tables for build `1.60.1.71346`, so recipes do not depend on the
 character's learned professions. AtlasLoot is not used.
 
 The same pinned client tables identify items consumed by class abilities.
@@ -134,7 +134,7 @@ QuestieDB addon is never embedded in Foreverpedia release archives.
 
 ## Development
 
-The CSV files under `vendor/wago/1.60.1.71139` are pinned exports from
+The CSV files under `vendor/wago/1.60.1.71346` are pinned exports from
 `wago.tools/db2`: `SpellReagents`, `SpellEffect`, `SkillLineAbility`, and
 `SkillLine`, plus `ItemEffect`, `ItemXItemEffect`, and `ItemSparse` for recipe
 items and prices (`ruRU`). The autocomplete/name index is generated from both

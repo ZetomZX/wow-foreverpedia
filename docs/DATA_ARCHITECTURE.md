@@ -8,7 +8,7 @@ Foreverpedia uses five complementary layers:
    quest, NPC, object, vendor and container relations;
 2. optional compatible QuestieDB Forever for full coordinates, quest metadata,
    localized entity data and tooltips;
-3. client DB2 tables from WoW Forever build `1.60.1.71139` for every recipe;
+3. client DB2 tables from WoW Forever build `1.60.1.71346` for every recipe;
 4. local observations stored in `ForeverpediaDB` for loot, merchants,
    quest objectives/rewards, and recipes exposed by profession windows;
 5. historical CMaNGOS Classic DB acquisition indexes, clearly marked as
@@ -57,13 +57,13 @@ profession window and every recipe can list its ingredients.
 The same generator joins `SpellReagents` to category-7 `SkillLineAbility`
 records with a non-zero class mask. It emits a separate item-first class
 ability index containing spell ID, class mask, skill line and reagent count.
-This contains 23 items and 76 relations in client build `1.60.1.71139`.
+This contains 23 items and 76 relations in client build `1.60.1.71346`.
 Spells without a verifiable class skill-line relation are omitted rather than
 assigned through hand-authored exceptions.
 
 `tools/build_search_database.py` converts the pinned client `ItemSparse`
 exports into Russian and English name indexes. Autocomplete therefore covers
-all 19,403 named items per locale in build `1.60.1.71139`, not only items
+all 19,403 named items per locale in build `1.60.1.71346`, not only items
 cached by the current character.
 
 `tools/build_source_database.py` transforms QuestieDB's creature drop table
