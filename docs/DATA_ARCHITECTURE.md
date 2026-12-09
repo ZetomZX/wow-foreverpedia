@@ -111,10 +111,29 @@ spell `8339`, excludes spell `3115`, and contains every creature source known
 to the pinned QuestieDB table.
 
 Recipe learning sources join client `ItemEffect` relations to QuestieDB vendor,
-drop, object and quest data. Trainer mappings come from pinned CMaNGOS commit
-`22b51464f1625f6ef6275771de1f5466c6f5d19e`; these are historical Classic Era
-leads, not claims about the Forever server. Opening a trainer window records
-the real NPC and location for each matched recipe in `ForeverpediaDB`.
+drop, object and quest data. The separate `automaticLearning` index uses the
+exact `SkillLineAbility.Spell` where `AcquireMethod=1` denotes automatic learning
+at a skill rank. The field layout and meaning match the
+[DB2 enum](https://trinitycore.net/d3/dd1/dbcenums_8h_source).
+The pinned build has 34 such recipe IDs. Their `MinSkillLineRank` is a
+learning threshold. The same field on other rows does not establish a
+requirement, and the trivial-skill fields describe crafting difficulty.
+
+The pinned Forever DB2 exports for builds `70959` and `71139` provide no
+NPC-to-recipe trainer table. The pinned QuestieDB Forever `1.1.6` contract and
+snapshot expose NPC flags and item/quest relations without a mapping from NPC
+to taught recipe ID and required rank. No confirmed Forever trainer rows are
+built from these inputs. Such an import requires a versioned source with
+explicit NPC IDs, taught spell IDs (or verifiable teaching spells), and skill
+requirements. Historical mappings still come from CMaNGOS commit
+`22b51464f1625f6ef6275771de1f5466c6f5d19e` and retain their Classic Era label.
+
+The local trainer collector records an observation only when the game's
+`C_TooltipInfo.GetTrainerService` returns a spell tooltip with the exact ID of a
+known recipe. `GetTrainerServiceSkillReq` supplies the skill name and rank for
+that same service. Unknown wrapper IDs and earlier name-only matches do not
+count as sources. Accepted observations keep the NPC, recipe ID and client
+build in `ForeverpediaDB`.
 
 ## Runtime merge
 
@@ -152,12 +171,19 @@ used to infer which recipes the character has learned.
 The catalog uses a recipe's required profession rank for display, sorting and
 the inclusive minimum/maximum filters. It does not compare the requirement to
 the current character's rank or infer availability from it.
+The primary requirement uses the teaching item, then the confirmed automatic
+threshold, then an exact trainer observation. A Classic Era trainer requirement
+is a labelled fallback. With older data packages, generic
+`SkillLineAbility` requirements are ignored and automatic learning is unknown
+unless the package includes the explicit index.
 
 Recipe source filters use the same provider relations as recipe details.
 The source visibility switch hides empty lists and lists containing only
 `recipe_unknown` placeholders for teaching items with no acquisition method.
 Any recorded acquisition method keeps a recipe visible. Classic Era trainer
-records qualify and retain their historical label in the details.
+records and automatic learning qualify. A recipe with several acquisition
+methods is included under each applicable method, and its details list all of
+them.
 
 Creature drops use QuestieDB Forever's explicit
 dungeon-area annotations or the base AreaID-to-UiMapID table combined with

@@ -1300,6 +1300,10 @@ function UI:DetailQuestMetadata(relation, indent)
 end
 
 function UI:DetailLearningSource(source)
+    if source.kind == "automatic" then
+        self:DetailLine(L("catalog_source_automatic"), "GameFontHighlightSmall", COLORS.normal, 12, 3)
+        return
+    end
     if source.kind == "recipe_unknown" then
         self:DetailLine(L("recipe_item_unknown", tostring(source.recipeItemID or "?")),
             "GameFontHighlightSmall", COLORS.normal, 20, 3)
@@ -1316,6 +1320,7 @@ function UI:DetailLearningSource(source)
     end
     if source.zone then text = text .. " • " .. source.zone end
     if source.historical then text = text .. " |cffb3a890(" .. L("classic_data") .. ")|r" end
+    if source.observed then text = text .. " (" .. L("catalog_observed") .. ")" end
     self:DetailLine(text, "GameFontHighlightSmall", COLORS.normal, 20, 3)
     self:DetailQuestMetadata(source, 30)
     for index, location in ipairs(source.locations or {}) do
@@ -1339,6 +1344,9 @@ function UI:ShowRecipeDetails(relation, preserveScroll)
         professionText = L("profession_with_requirement",
             relation.requiredProfessionName or professionText or L("profession"),
             relation.requiredSkillRank)
+        if relation.requirementHistorical then
+            professionText = professionText .. " (" .. L("classic_data") .. ")"
+        end
     end
     self:DetailLine(professionText, "GameFontHighlightSmall", COLORS.muted, 4, 8)
 
@@ -1383,13 +1391,14 @@ function UI:ShowRecipeDetails(relation, preserveScroll)
     if #sources == 0 then
         self:DetailLine(L("unknown_source") .. ".", "GameFontHighlightSmall", COLORS.muted, 12, 8)
     else
-        local assigned = {}
+        for _, source in ipairs(sources) do
+            if source.kind == "automatic" then self:DetailLearningSource(source) end
+        end
         for _, definition in ipairs(DETAIL_SOURCE_GROUPS) do
             local group = {}
-            for index, source in ipairs(sources) do
+            for _, source in ipairs(sources) do
                 if definition.kinds[source.kind] then
                     group[#group + 1] = source
-                    assigned[index] = true
                 end
             end
             if #group > 0 then

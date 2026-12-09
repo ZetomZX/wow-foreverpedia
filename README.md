@@ -89,11 +89,12 @@ QuestieDB addon is never embedded in Foreverpedia release archives.
   Recipes are ordered by required profession skill. Two compact fields filter
   an inclusive required-skill range. The adjacent **Filters** menu independently
   hides confirmed learned recipes, confirmed unlearned recipes, or recipes with
-  no recorded acquisition method; selects all, trainer, or recipe-item learning
-  methods; and selects all, open-world drops, dungeon drops, vendors, or quests
+  no recorded acquisition method; selects all, automatic, trainer, or recipe-item
+  learning methods; and selects all, open-world drops, dungeon drops, vendors, or quests
   as the recipe item's actual source. Unknown learned status remains visible when
   either learned-status switch is enabled. Classic Era trainers count as recorded
-  sources. A teaching-item link alone leaves the acquisition method unknown, and
+  sources, and the catalog labels their requirements as historical. A
+  teaching-item link alone leaves the acquisition method unknown, and
   mixed-source recipes match each applicable choice. Recipe-item creature drops
   are grouped into expandable zones, with verified locations opening the native
   map. Confirmed learned recipes use a green inner frame. Unknown output
@@ -141,8 +142,8 @@ to skinnable creatures and mining/herbalism loot to their gathering objects;
 the object IDs are retained so live QuestieDB coordinates can be grouped by
 zone and counted as gathering points. Matching profession nodes are removed
 from the generic object sources while genuine chests remain there.
-actual Forever trainer visits are saved locally and take precedence. Generate
-both indexes, test, and package with:
+Forever trainer visits are saved locally when the game exposes the exact
+recipe spell ID. Generate the indexes, test, and package with:
 
 ```powershell
 python tools/build_recipe_database.py

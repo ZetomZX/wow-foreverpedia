@@ -39,6 +39,10 @@ and the project uses semantic version numbers for public releases.
 - Replaced missing filter arrow and selection glyphs with built-in game textures.
 - Refreshed learned recipe status when opening a profession and saved it per
   character across addon updates.
+- Identified recipes learned automatically from client data, added an automatic
+  learning filter, and left unconfirmed skill requirements blank in the data.
+- Matched local trainer observations by exact recipe spell ID and kept
+  Classic Era trainer requirements labelled as historical.
 
 ## [0.9.6] - 2026-11-26
 

@@ -26,6 +26,7 @@ local Catalog = {
 ns.ProfessionCatalog = Catalog
 
 local SOURCE_LABELS = {
+    automatic = "catalog_source_automatic",
     trainer = "catalog_source_trainer",
     recipe_vendor = "catalog_source_vendor",
     recipe_drop = "catalog_source_drop",
@@ -35,6 +36,13 @@ local SOURCE_LABELS = {
     recipe_fishing = "fishing",
     recipe_item = "catalog_source_item",
     recipe_unknown = "catalog_source_unknown",
+}
+local ACQUISITION_FILTERS = { "all", "automatic", "trainer", "recipe_item" }
+local ACQUISITION_LABELS = {
+    all = "catalog_all",
+    automatic = "catalog_filter_automatic",
+    trainer = SOURCE_LABELS.trainer,
+    recipe_item = SOURCE_LABELS.recipe_item,
 }
 
 local RECIPE_STATUS_LABELS = {
@@ -109,7 +117,9 @@ function Catalog:GetRecipeAcquisitionTypes(recipe)
     local result = {}
     if recipe and recipe.learningKind == "trainer" then result.trainer = true end
     if recipe and recipe.learningKind == "recipe_item" then result.recipe_item = true end
+    if recipe and recipe.learningKind == "automatic" then result.automatic = true end
     for _, source in ipairs(recipe and recipe.learningSources or {}) do
+        if source.kind == "automatic" then result.automatic = true end
         if source.kind == "trainer" then result.trainer = true end
         if source.recipeItemID then result.recipe_item = true end
     end
@@ -330,7 +340,7 @@ function Catalog:SetSkillBoundary(kind, text)
 end
 
 function Catalog:SetAcquisitionFilter(filter)
-    if filter ~= "all" and filter ~= "trainer" and filter ~= "recipe_item" then return end
+    if not ACQUISITION_LABELS[filter] then return end
     if self.acquisitionFilter == filter then return end
     self.acquisitionFilter = filter
     self.recipeOffset = 0
@@ -385,8 +395,7 @@ function Catalog:RestoreState(state)
     self.hideLearned = state.hideLearned == true
     self.hideUnlearned = state.hideUnlearned == true
     self.hideUnknownSource = state.hideUnknownSource == true
-    self.acquisitionFilter = (state.acquisitionFilter == "trainer"
-        or state.acquisitionFilter == "recipe_item") and state.acquisitionFilter or "all"
+    self.acquisitionFilter = ACQUISITION_LABELS[state.acquisitionFilter] and state.acquisitionFilter or "all"
     self.actualSourceFilter = ACTUAL_SOURCE_LABELS[state.actualSourceFilter]
         and state.actualSourceFilter or "all"
     self.minSkillText = state.minSkillText or ""
@@ -590,7 +599,8 @@ function Catalog:RenderRecipeRows()
                 or recipe.outputQuantity
             button.name:SetText(recipe.name or recipe.outputName or L("recipe"))
             button.meta:SetText(recipe.requiredSkillRank
-                and L("catalog_skill_short", recipe.requiredSkillRank)
+                and L(recipe.requirementHistorical and "catalog_skill_historical_short"
+                    or "catalog_skill_short", recipe.requiredSkillRank)
                 or L("catalog_skill_unknown_short"))
             button.source:SetText(L(SOURCE_LABELS[recipe.learningKind] or "catalog_source_unknown"))
             button.quantity:SetText(recipe.outputItemID > 0
@@ -761,6 +771,10 @@ function Catalog:DetailLocation(location, indent)
 end
 
 function Catalog:DetailLearningSource(source, indent, includeZone)
+    if source.kind == "automatic" then
+        self:DetailLine(sourceLabel(source), nil, COLORS.normal, 3, indent)
+        return
+    end
     if source.kind == "recipe_unknown" then
         self:DetailLine(L("catalog_recipe_source_unknown"), nil, COLORS.muted, 3, indent)
         return
@@ -769,6 +783,10 @@ function Catalog:DetailLearningSource(source, indent, includeZone)
     if includeZone and source.zone then name = L("catalog_source_place", name, source.zone) end
     local text = L("catalog_learning_source", sourceLabel(source), name)
     if source.chance then text = text .. "  •  " .. L("chance", source.chance) end
+    if source.requiredSkillRank then
+        text = text .. "  •  " .. L("catalog_profession_skill",
+            source.requiredProfessionName, source.requiredSkillRank)
+    end
     if source.provenance then text = text .. "  •  " .. source.provenance end
     if source.historical then text = text .. " (" .. L("classic_data") .. ")" end
     if source.observed then text = text .. " (" .. L("catalog_observed") .. ")" end
@@ -905,12 +923,13 @@ function Catalog:RenderDetails(preserveScroll)
 
     self:DetailHeading(L("catalog_learning_requirement"))
     if recipe.requiredSkillRank then
-        self:DetailLine(L("catalog_profession_skill",
+        local requirement = L("catalog_profession_skill",
             recipe.requiredProfessionName or recipe.professionName,
-            recipe.requiredSkillRank), "GameFontHighlight", COLORS.normal, 3, 4)
+            recipe.requiredSkillRank)
+        if recipe.requirementHistorical then requirement = requirement .. " (" .. L("classic_data") .. ")" end
+        self:DetailLine(requirement, "GameFontHighlight", COLORS.normal, 3, 4)
     else
-        self:DetailLine(L("catalog_profession_skill_unknown",
-            recipe.requiredProfessionName or recipe.professionName),
+        self:DetailLine(L("catalog_skill_unknown_short"),
             "GameFontHighlight", COLORS.muted, 3, 4)
     end
     self:DetailHeading(L("ingredients"))
@@ -930,7 +949,7 @@ function Catalog:RenderDetails(preserveScroll)
         self:DetailLine(L("catalog_recipe_source_unknown"),
             "GameFontHighlight", COLORS.muted, 4, 4)
     else
-        local byItem, trainers, itemIDs = {}, {}, {}
+        local byItem, directSources, itemIDs = {}, {}, {}
         for _, source in ipairs(recipe.learningSources) do
             if source.recipeItemID then
                 local itemID = source.recipeItemID
@@ -941,10 +960,10 @@ function Catalog:RenderDetails(preserveScroll)
                 local sources = byItem[itemID]
                 sources[#sources + 1] = source
             else
-                trainers[#trainers + 1] = source
+                directSources[#directSources + 1] = source
             end
         end
-        for _, source in ipairs(trainers) do self:DetailLearningSource(source, 4, true) end
+        for _, source in ipairs(directSources) do self:DetailLearningSource(source, 4, true) end
         table.sort(itemIDs)
         for _, itemID in ipairs(itemIDs) do
             local sources = byItem[itemID]
@@ -1330,7 +1349,7 @@ function Catalog:Attach(parent)
     self.filterButton, self.filterArrow = filterButton, filterArrow
 
     local filterMenu = CreateFrame("Frame", nil, recipes, "BackdropTemplate")
-    filterMenu:SetSize(286, 348)
+    filterMenu:SetWidth(286)
     filterMenu:SetPoint("TOPRIGHT", filterButton, "BOTTOMRIGHT", 0, -4)
     filterMenu:SetFrameStrata("DIALOG")
     filterMenu:SetFrameLevel(recipes:GetFrameLevel() + 30)
@@ -1404,14 +1423,15 @@ function Catalog:Attach(parent)
     addOption("toggle", "hideUnknownSource", L("catalog_hide_unknown_sources"))
     cursorY = cursorY + 5
     addGroup(L("catalog_filter_learning_group"))
-    addOption("acquisition", "all", L("catalog_all"))
-    addOption("acquisition", "trainer", L("catalog_source_trainer"))
-    addOption("acquisition", "recipe_item", L("catalog_source_item"))
+    for _, filter in ipairs(ACQUISITION_FILTERS) do
+        addOption("acquisition", filter, L(ACQUISITION_LABELS[filter]))
+    end
     cursorY = cursorY + 5
     addGroup(L("catalog_filter_actual_source_group"))
     for _, filter in ipairs(ACTUAL_SOURCE_FILTERS) do
         addOption("actual_source", filter, L(ACTUAL_SOURCE_LABELS[filter]))
     end
+    filterMenu:SetHeight(cursorY + 2)
     self.recipeFilterControls = { minimumBox, maximumBox, filterButton }
 
     self.recipeRows = {}

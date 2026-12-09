@@ -72,6 +72,36 @@ class BuildRecipeDatabaseTests(unittest.TestCase):
         self.assertIn("requirementCount = 1", lua)
         self.assertIn("[27832] = {164,300,1}", lua)
 
+    def test_automatic_learning_and_unconfirmed_rank_by_exact_spell(self):
+        unknown = {1230564, 1249631, 1249630, 1249633, 2329, 1244645}
+        automatic = {1245246, 1245250, 7183}
+        for build in (BUILD_RECIPES.CLIENT_BUILD, "1.60.1.70959"):
+            source = BUILD_RECIPES.SOURCE_DIR.parent / build
+            with self.subTest(build=build):
+                found = BUILD_RECIPES.automatic_skill_requirements(source, unknown | automatic | {4508})
+                self.assertEqual(found, {spell: [(171, 1)] for spell in automatic})
+        self.assertTrue(unknown.isdisjoint(self.requirements))
+        self.assertEqual(self.requirements[4508], (171, 50, 1))
+        self.assertEqual(self.requirements[3276], (129, 40, 2))
+        for spell in automatic:
+            self.assertEqual(self.requirements[spell], (171, 1, 3))
+
+    def test_automatic_path_keeps_item_and_historical_trainer_evidence(self):
+        source = BUILD_RECIPES.SOURCE_DIR
+        trainers = {4508: [(123, 10)]}
+        automatic = {4508: [(171, 1)], 3276: [(129, 1)]}
+        learning = BUILD_RECIPES.build_learning_sources(source, BUILD_RECIPES.CMANGOS_PATH,
+                                                       {4508}, trainers=trainers)
+        requirements = BUILD_RECIPES.build_recipe_requirements(
+            source, BUILD_RECIPES.CMANGOS_PATH, {4508, 3276},
+            trainer_requirements={3276: [(129, 40, 2326)]}, automatic_requirements=automatic,
+        )
+        self.assertEqual(requirements, {4508: (171, 50, 1), 3276: (129, 1, 3)})
+        lua = BUILD_RECIPES.build_lua({}, self.professions, BUILD_RECIPES.client_manifest(),
+                                      learning=learning, automatic_learning=set(automatic))
+        self.assertIn("[4508] = {trainers={{123,10}},items={{4597,1000,1}}}", lua)
+        self.assertIn("[4508] = true", lua)
+
     def test_copper_axe_material_branches_are_not_crossed(self):
         self.assertIn((2657, 186, 2840, 1), self.index[2770])
         self.assertIn((2881, 165, 2318, 3), self.index[2934])

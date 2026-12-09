@@ -294,6 +294,32 @@ local function recipeIngredients(recipeID, observed)
     return result
 end
 
+local function learnsAutomatically(recipeID)
+    local data = ns.RecipeData
+    return data and data.automaticLearning and data.automaticLearning[recipeID] == true
+end
+
+local function recipeRequirement(recipeID)
+    local data = ns.RecipeData
+    local requirement = data and data.requirements and data.requirements[recipeID]
+    -- Older data used provenance 3 for any SkillLineAbility minimum, including
+    -- placeholder ranks on recipes with no proven learning method.
+    if requirement and (requirement[3] == 1
+            or (requirement[3] == 3 and learnsAutomatically(recipeID))) then
+        return unpack(requirement)
+    end
+    local lowestRank, lowestSkill
+    for _, trainer in pairs(ns.Storage:GetRecipeTrainers(recipeID) or {}) do
+        local rank, skill = trainer.requiredSkillRank, trainer.requiredProfessionName
+        if rank and skill and (not lowestRank or rank < lowestRank
+                or (rank == lowestRank and skill < lowestSkill)) then
+            lowestRank, lowestSkill = rank, skill
+        end
+    end
+    if lowestRank then return nil, lowestRank, 4, lowestSkill end
+    if requirement and requirement[3] == 2 then return unpack(requirement) end
+end
+
 local function recipeRelation(recipeID, professionID, outputItemID, catalog)
     local observed = catalog and catalog.observed
         or (not catalog and ns.Storage and ns.Storage:GetObservedRecipe(recipeID))
@@ -320,13 +346,13 @@ local function recipeRelation(recipeID, professionID, outputItemID, catalog)
         observedRecipe = observed ~= nil,
         observedBuild = observed and observed.clientBuild or nil,
     }
-    local requirement = ns.RecipeData and ns.RecipeData.requirements
-        and ns.RecipeData.requirements[recipeID]
-    if requirement then
-        relation.requiredProfessionID = requirement[1]
-        relation.requiredProfessionName = ns.GetProfessionName(requirement[1])
-        relation.requiredSkillRank = requirement[2]
-        relation.requirementSource = requirement[3]
+    local skillID, rank, source, observedSkillName = recipeRequirement(recipeID)
+    if rank then
+        relation.requiredProfessionID = skillID
+        relation.requiredProfessionName = observedSkillName or ns.GetProfessionName(skillID)
+        relation.requiredSkillRank = rank
+        relation.requirementSource = source
+        relation.requirementHistorical = source == 2
     end
     if catalog and observed then
         -- Older observations use one as the fallback for a missing quantity.
@@ -672,6 +698,8 @@ local function recipeLearningSources(recipeID)
         end
     end
 
+    if learnsAutomatically(recipeID) then add({ kind = "automatic" }) end
+
     local observed = ns.Storage:GetRecipeTrainers(recipeID)
     for npcID, trainer in pairs(observed or {}) do
         add({
@@ -682,6 +710,9 @@ local function recipeLearningSources(recipeID)
             locations = entityLocations(NpcDB, npcID),
             price = trainer.price,
             observed = true,
+            observedBuild = trainer.clientBuild,
+            requiredSkillRank = trainer.requiredSkillRank,
+            requiredProfessionName = trainer.requiredProfessionName,
         }, "trainer:" .. npcID)
     end
 
@@ -1140,11 +1171,15 @@ function Provider:GetProfessionCatalog()
         local hasTrainer = (trainers and next(trainers)) ~= nil
             or #(learning and learning.trainers or {}) > 0
         local hasRecipeItem = #(learning and learning.items or {}) > 0
+        local automatic = learnsAutomatically(recipeID)
         relation.acquisitionTypes = {
             trainer = hasTrainer,
             recipe_item = hasRecipeItem,
+            automatic = automatic,
         }
-        if hasTrainer then
+        if automatic then
+            relation.learningKind = "automatic"
+        elseif hasTrainer then
             relation.learningKind = "trainer"
         elseif hasRecipeItem then
             relation.learningKind = "recipe_item"
