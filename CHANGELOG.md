@@ -22,9 +22,14 @@ and the project uses semantic version numbers for public releases.
 - Added inclusive minimum and maximum profession-skill filters, a switch for
   hiding recipes without a recorded acquisition method, and recipe-item filters
   for open-world drops, dungeon drops, vendors, and quests.
-- Added distinct recipe-list frames for confirmed learned recipes and confirmed
-  unlearned recipes whose known profession requirement is met, without treating
-  that rank as proof of purchase or other requirements.
+- Added green recipe-list frames for confirmed learned recipes.
+
+### Changed
+
+- Consolidated recipe visibility, learning-method, and actual-source filters
+  into a compact, gamepad-accessible menu while leaving skill bounds visible.
+- Simplified learned-status details and stopped showing unknown output
+  quantities as `×?`; ingredient quantity markers remain unchanged.
 
 ## [0.9.6] - 2026-11-26
 

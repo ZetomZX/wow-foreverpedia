@@ -74,6 +74,9 @@ local function zoneControls(zone)
         if control.fpGamepadZone == zone then result[#result + 1] = control end
     end
     table.sort(result, function(left, right)
+        if left.fpGamepadOrder and right.fpGamepadOrder then
+            return left.fpGamepadOrder < right.fpGamepadOrder
+        end
         local lx, ly = controlCenter(left)
         local rx, ry = controlCenter(right)
         ly, ry = ly or 0, ry or 0
@@ -269,7 +272,7 @@ function Gamepad:Move(direction)
             local target = ns.ProfessionCatalog:MoveListFocus(zone, currentControl.fpCatalogIndex, delta)
             if target then setSelected(target)
             elseif zone == "professions" and delta < 0 then setSelected(firstInZone("filters"))
-            elseif zone == "list" and delta < 0 then setSelected(ns.ProfessionCatalog.actualSourceButton)
+            elseif zone == "list" and delta < 0 then setSelected(ns.ProfessionCatalog.filterButton)
             end
             return
         end
@@ -364,6 +367,11 @@ function Gamepad:Back()
     end
     local frame = ns.UI and ns.UI.frame
     if not frame then return end
+    if ns.UI.section == "professions" and ns.ProfessionCatalog:IsFilterMenuOpen() then
+        ns.ProfessionCatalog:CloseFilterMenu()
+        setSelected(ns.ProfessionCatalog.filterButton)
+        return
+    end
     if shown(frame.optionsPanel) then
         frame.optionsPanel:Hide()
         scheduleRefresh("top")
@@ -462,6 +470,10 @@ function Gamepad:FocusPane(zone)
     if not focused or shown(ns.CraftTree and ns.CraftTree.frame) then return end
     local frame = ns.UI and ns.UI.frame
     if not frame or shown(frame.optionsPanel) then return end
+    if ns.UI.section == "professions" and ns.ProfessionCatalog:IsFilterMenuOpen()
+            and zone ~= "catalog_menu" then
+        ns.ProfessionCatalog:CloseFilterMenu()
+    end
     if currentControl and currentControl.fpGamepadZone == zone then return end
     local target = nearestInZone(zone, currentControl) or firstInZone(zone)
     if target then setSelected(target) end

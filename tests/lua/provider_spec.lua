@@ -344,7 +344,8 @@ for _, profession in ipairs(provider:GetProfessionCatalog()) do
     professions[profession.professionID] = profession
 end
 assert(professions[197].owned and not professions[186].owned)
-assert(professions[197].skillRank == 150 and professions[186].skillRank == nil)
+assert(professions[197].skillRank == nil and professions[186].skillRank == nil,
+    "the catalog does not retain the current character's profession rank")
 assert(#professions[393].recipes == 0, "professions without recipes remain visible")
 assert(#professions[186].recipes == 1, "shared spell keeps its other profession")
 local recipes = {}

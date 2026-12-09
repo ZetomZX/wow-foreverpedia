@@ -31,6 +31,7 @@ local frameMethods = {
     GetCenter = function(self) return 100, -(self.fpCatalogIndex or 0) * 40 end,
     SetParent = function(self, parent) self.parent = parent end,
     GetParent = function(self) return self.parent end,
+    SetClampedToScreen = function(self, clamped) self.clamped = clamped end,
     Click = function(self) self.scripts.OnClick(self) end,
     GetTop = function() return 200 end,
     GetBottom = function() return 100 end,
@@ -115,8 +116,7 @@ namespace.DataProvider = {
     GetProfessionCatalog = function()
         return {
             { professionID = 171, name = "Alchemy", recipes = {} },
-            { professionID = 197, name = "Tailoring", owned = true,
-                skillRank = 20, recipes = recipes },
+            { professionID = 197, name = "Tailoring", owned = true, recipes = recipes },
         }
     end,
     GetCatalogRecipeLearningSources = function(_, recipeID)
@@ -142,6 +142,11 @@ load("ProfessionCatalog")
 load("UI")
 load("GamepadNavigation")
 local ui, catalog, pad = namespace.UI, namespace.ProfessionCatalog, namespace.Gamepad
+local function menuOption(kind, value)
+    for _, button in ipairs(catalog.filterMenu.buttons) do
+        if button.filterKind == kind and button.filterValue == value then return button end
+    end
+end
 
 local ordered = catalog:GetFilteredRecipes({ recipes = {
     { recipeID = 9, name = "Zulu" },
@@ -229,18 +234,11 @@ assert(#catalog:GetFilteredRecipes({ recipes = { { recipeID = 306, name = "Inval
 catalog.minSkillText, catalog.maxSkillText = "", ""
 assert(catalog:ValidateSkillRange())
 
-catalog.professionsByID = { [197] = { name = "Tailoring", skillRank = 2 } }
 assert(catalog:GetRecipeFrameState(recipes[1]) == "learned")
-assert(catalog:GetRecipeFrameState(recipes[2]) == "skill_ready")
-assert(catalog:GetRecipeFrameState(recipes[3]) == nil,
-    "unknown learned status must not receive the sufficient-skill frame")
-assert(catalog:GetRecipeFrameState({ recipeID = 202, requiredProfessionID = 171, requiredSkillRank = 1 }) == nil)
-assert(catalog:GetRecipeFrameState({ recipeID = 202, requiredProfessionID = 197, requiredSkillRank = 3 }) == nil)
-assert(catalog:GetRecipeFrameState({ recipeID = 202, requiredProfessionID = 197 }) == nil)
-catalog.professionsByID[197].skillRank = nil
 assert(catalog:GetRecipeFrameState(recipes[2]) == nil,
-    "unknown current profession skill must not receive the sufficient-skill frame")
-catalog.professionsByID = nil
+    "confirmed unlearned recipes do not receive a status frame")
+assert(catalog:GetRecipeFrameState(recipes[3]) == nil,
+    "unknown learned status does not receive a status frame")
 
 local otherSources, dropGroups = catalog:GroupRecipeItemSources(learningSources[214])
 assert(#otherSources == 2, "trainer/vendor rows remain outside creature-drop zones")
@@ -265,13 +263,22 @@ assert(#catalog.visibleProfessions == 1 and #catalog.visibleRecipes == 25)
 assert(catalog.recipeRows[1].statusState == "learned"
     and catalog.recipeRows[1].statusBorder:IsShown(),
     "confirmed learned recipes receive the learned inner frame")
-assert(catalog.recipeRows[2].statusState == "skill_ready"
-    and catalog.recipeRows[2].statusBorder:IsShown(),
-    "confirmed unlearned recipes receive the second frame only when character skill is sufficient")
+assert(catalog.recipeRows[2].statusState == nil
+    and not catalog.recipeRows[2].statusBorder:IsShown(),
+    "confirmed unlearned recipes receive no status frame")
 assert(catalog.recipeRows[3].statusState == nil
     and not catalog.recipeRows[3].statusBorder:IsShown(),
     "unknown learned status receives no status frame")
+recipes[1].outputQuantity = 2
+catalog:RenderRecipeRows()
+assert(catalog.recipeRows[1].quantity:GetText() == "×2")
+recipes[1].outputQuantity = nil
+catalog:RenderRecipeRows()
+assert(catalog.recipeRows[1].quantity:GetText() == "",
+    "a reused row clears a previously known output quantity")
 catalog.minSkillBox.GetCenter = function() return 100, -35 end
+catalog.maxSkillBox.GetCenter = function() return 170, -35 end
+catalog.filterButton.GetCenter = function() return 250, -35 end
 pad:FocusPane("list")
 pad:FocusPane("filters")
 assert(pad:GetFocusedControl() == catalog.minSkillBox)
@@ -292,19 +299,72 @@ assert(catalog.skillRangeError:IsShown()
     and catalog.minSkillBox:GetText() == "10" and catalog.maxSkillBox:GetText() == "9")
 catalog.maxSkillBox:SetText("")
 catalog.minSkillBox:SetText("")
-catalog.hideUnknownSourceButton:Click()
+catalog.filterButton:Click()
+assert(catalog.filterMenu:IsShown() and catalog.filterArrow:GetText() == "▲")
+assert(catalog.filterMenu.clamped, "the popup is clamped to the visible screen")
+local menuAnchor
+local setMenuPoint = catalog.filterMenu.SetPoint
+catalog.filterMenu.SetPoint = function(_, point, _, relativePoint)
+    menuAnchor = point .. ":" .. relativePoint
+end
+catalog.filterButton.GetBottom = function() return 50 end
+catalog.filterButton.GetTop = function() return 100 end
+UIParent.GetHeight = function() return 800 end
+catalog:PositionFilterMenu()
+assert(menuAnchor == "BOTTOMRIGHT:TOPRIGHT",
+    "the popup opens upward when the window is near the lower screen edge")
+catalog.filterButton.GetBottom = function() return 500 end
+catalog:PositionFilterMenu()
+assert(menuAnchor == "TOPRIGHT:BOTTOMRIGHT",
+    "the popup opens downward when enough space remains below")
+catalog.filterMenu.SetPoint = setMenuPoint
+menuOption("toggle", "hideUnknownSource"):Click()
 assert(catalog.hideUnknownSource, "the known-source toggle is mouse operable")
-catalog.hideUnknownSourceButton:Click()
-catalog.actualSourceButton:Click()
-assert(catalog.actualSourceFilter == "drop_world", "actual-source buttons are mouse operable")
+assert(menuOption("toggle", "hideUnknownSource").marker:GetText() == "✓")
+menuOption("toggle", "hideUnknownSource"):Click()
+menuOption("actual_source", "drop_world"):Click()
+assert(catalog.actualSourceFilter == "drop_world", "actual-source menu options are mouse operable")
+assert(menuOption("actual_source", "drop_world").marker:GetText() == "●")
 catalog:SetActualSourceFilter("all")
+catalog:CloseFilterMenu()
+
+pad:FocusPane("filters")
+pad:Move("right")
+pad:Move("right")
+assert(pad:GetFocusedControl() == catalog.filterButton)
+pad:Activate()
+assert(catalog.filterMenu:IsShown()
+    and pad:GetFocusedControl() == catalog.filterMenu.buttons[1],
+    "gamepad opens the filter menu and moves focus into it")
+for index = 2, #catalog.filterMenu.buttons do
+    pad:Move("down")
+    assert(pad:GetFocusedControl() == catalog.filterMenu.buttons[index],
+        "D-pad reaches filter menu option " .. index)
+end
+for index = #catalog.filterMenu.buttons - 1, 2, -1 do
+    pad:Move("up")
+    assert(pad:GetFocusedControl() == catalog.filterMenu.buttons[index],
+        "D-pad returns through filter menu option " .. index)
+end
+pad:Activate()
+assert(catalog.hideUnlearned, "gamepad selects an independent menu toggle")
+pad:Back()
+assert(not catalog.filterMenu:IsShown() and pad:GetFocusedControl() == catalog.filterButton,
+    "gamepad Back closes the menu and restores its anchor")
+pad:Move("down")
+assert(pad:GetFocusedControl().fpCatalogIndex == 1,
+    "gamepad returns from the menu to the recipe list")
+catalog:SetStatusFilter("unlearned")
 catalog.searchBox:SetText("ЕЛОЧНОЕ")
 assert(#catalog.visibleRecipes == 24, "Russian result search normalizes case and Ё")
 catalog.searchBox:SetText("absent")
 assert(#catalog.visibleRecipes == 0 and catalog.recipeEmpty:IsShown())
 catalog.searchBox:SetText("cloth")
 assert(#catalog.visibleRecipes == 25, "spell name search retains recipes without an output")
+catalog.filterButton:Click()
+assert(catalog.filterMenu:IsShown())
 catalog.sectionButtons.items:Click()
+assert(not catalog.filterMenu:IsShown(), "switching sections closes the filter menu")
 assert(ui.currentItemID == 7 and ui.activeTab == "sources")
 assert(ui.frame.searchBox:GetText() == "previous item query" and ui.expandedGroups.example)
 catalog.sectionButtons.professions:Click()
@@ -374,7 +434,9 @@ assert(catalog.selectedRecipeID == 214 and catalog.sourceZoneExpanded[expandedKe
     "filter changes preserve selection, expansion, and scroll when still eligible")
 catalog:SetAcquisitionFilter("all")
 
-catalog.hideUnknownSourceButton:Click()
+catalog.filterButton:Click()
+menuOption("toggle", "hideUnknownSource"):Click()
+catalog:CloseFilterMenu()
 catalog:SetActualSourceFilter("recipe_vendor")
 catalog.minSkillBox:SetText("14")
 catalog.maxSkillBox:SetText("14")
@@ -385,7 +447,9 @@ ui:GoBack()
 assert(catalog.hideUnknownSource and catalog.actualSourceFilter == "recipe_vendor"
     and catalog.minSkillText == "14" and catalog.maxSkillText == "14",
     "returning from an item card preserves independent source and skill filters")
-catalog.hideUnknownSourceButton:Click()
+catalog.filterButton:Click()
+menuOption("toggle", "hideUnknownSource"):Click()
+catalog:CloseFilterMenu()
 catalog:SetActualSourceFilter("all")
 catalog.minSkillBox:SetText("")
 catalog.maxSkillBox:SetText("")
@@ -394,6 +458,11 @@ assert(ui.currentItemID == 7 and ui.frame.searchBox:GetText() == "previous item 
 assert(ui.expandedGroups.example and ui.activeTab == "sources")
 
 ui:SetSection("professions")
+catalog.filterButton:Click()
+assert(catalog.filterMenu:IsShown())
+ui.frame.scripts.OnHide()
+assert(not catalog.filterMenu:IsShown(), "hiding for the world map closes the filter menu")
+pad:FocusWindow("list")
 catalog:SelectRecipe(225)
 assert(catalog.detailContent.usedButtons == 0, "unknown result is not a clickable item")
 local detailText = {}
@@ -404,6 +473,8 @@ local combined = table.concat(detailText, "\n")
 assert(combined:find("Unknown result", 1, true))
 assert(combined:find("Required Tailoring skill is unknown", 1, true))
 assert(combined:find("The learning source is unknown.", 1, true))
+assert(not combined:find("×?", 1, true),
+    "unknown output quantity is omitted from details")
 pad:FocusPane("details")
 assert(pad:GetFocusedControl() == catalog.detailScroll, "text-only details remain reachable")
 pad:Move("down")
@@ -414,6 +485,19 @@ assert(ui.section == "items" and ui.frame.searchBox:HasFocus())
 
 ui.currentItemID, ui.currentItemLink = nil, nil
 ui:SetSection("professions")
+catalog:SelectRecipe(201)
+local learnedDetails = {}
+for index = 1, catalog.detailContent.usedLines do
+    learnedDetails[#learnedDetails + 1] = catalog.detailContent.lines[index]:GetText()
+end
+learnedDetails = table.concat(learnedDetails, "\n")
+assert(learnedDetails:find("Learned", 1, true)
+    and not learnedDetails:find("Learning status:", 1, true)
+    and not learnedDetails:find("profession skill rank", 1, true),
+    "details show only the localized learned state and the requirement itself")
+assert(not catalog.detailContent.buttons[1].label:GetText():find("×?", 1, true)
+    and not catalog.detailContent.buttons[1].label:GetText():find("×1", 1, true),
+    "a known result with unknown quantity has no marker or fallback")
 catalog:SelectRecipe(214)
 catalog.detailContent.buttons[1]:Click()
 ui:GoBack()

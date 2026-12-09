@@ -716,6 +716,7 @@ function UI:CreateFrame()
     frame:SetScript("OnHide", function()
         if ns.CraftTree and ns.CraftTree.frame then ns.CraftTree.frame:Hide() end
         optionsPanel:Hide()
+        ns.ProfessionCatalog:CloseFilterMenu()
         if ns.Gamepad and ns.Gamepad.OnWindowHidden then
             ns.Gamepad:OnWindowHidden()
         end
@@ -767,8 +768,13 @@ function UI:GetGamepadControls()
         return result
     end
 
-    appendGamepadControls(result, self.frame.gamepadTopControls, "top")
     local catalog = ns.ProfessionCatalog
+    if self.section == "professions" and catalog:IsFilterMenuOpen() then
+        appendGamepadControls(result, catalog.filterMenu.buttons, "catalog_menu")
+        return result
+    end
+
+    appendGamepadControls(result, self.frame.gamepadTopControls, "top")
     if catalog and catalog.sectionButtons then
         appendGamepadControls(result,
             { catalog.sectionButtons.items, catalog.sectionButtons.professions }, "sections")

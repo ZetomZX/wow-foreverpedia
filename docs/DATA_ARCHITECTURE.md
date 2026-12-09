@@ -149,11 +149,9 @@ so the catalog displays one only when the client's recipe data confirms it.
 Profession ownership is read from the character's profession slots and never
 used to infer which recipes the character has learned.
 
-The catalog also reads the current character's reported profession rank. It
-uses that value only to compare a known recipe requirement after the learned
-status API has independently confirmed that the recipe is unlearned. Meeting
-the numeric rank is not treated as evidence that the recipe can be bought or
-that any other condition has been met.
+The catalog uses a recipe's required profession rank for display, sorting and
+the inclusive minimum/maximum filters. It does not compare the requirement to
+the current character's rank or infer availability from it.
 
 Recipe source filters use the same provider relations as recipe details.
 The source visibility switch hides empty lists and lists containing only

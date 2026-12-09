@@ -86,19 +86,20 @@ QuestieDB addon is never embedded in Foreverpedia release archives.
   then use **Back** to return to the catalog. In gamepad layout, **X** moves
   focus to the book tabs from the catalog, and **LT/RT** focuses the recipe
   list or details. From the Items list, move left to reach the book tabs.
-  Recipes are ordered by required profession skill. Independent controls hide
-  confirmed learned or unlearned recipes while leaving unknown status visible;
-  filter an inclusive required-skill range; hide recipes with no recorded
-  acquisition method; and select all, trainer, or recipe-item learning methods.
-  Classic Era trainers count as recorded sources. A teaching-item link alone
-  leaves the acquisition method unknown. A separate recipe-item source filter
-  selects open-world drops, dungeon drops, vendors, or quests, and mixed-source
-  recipes match each applicable choice. Recipe-item creature drops are grouped into expandable
-  zones, with verified locations opening the native map. Confirmed learned
-  recipes and confirmed unlearned recipes whose known profession requirement
-  is met use distinct inner frames; the latter does not claim that purchase or
-  other conditions are satisfied. Unknown quantities, skill ranks, statuses,
-  locations, learning sources, and drop-zone types remain explicitly unknown.
+  Recipes are ordered by required profession skill. Two compact fields filter
+  an inclusive required-skill range. The adjacent **Filters** menu independently
+  hides confirmed learned recipes, confirmed unlearned recipes, or recipes with
+  no recorded acquisition method; selects all, trainer, or recipe-item learning
+  methods; and selects all, open-world drops, dungeon drops, vendors, or quests
+  as the recipe item's actual source. Unknown learned status remains visible when
+  either learned-status switch is enabled. Classic Era trainers count as recorded
+  sources. A teaching-item link alone leaves the acquisition method unknown, and
+  mixed-source recipes match each applicable choice. Recipe-item creature drops
+  are grouped into expandable zones, with verified locations opening the native
+  map. Confirmed learned recipes use a green inner frame. Unknown output
+  quantities are omitted rather than displayed as a guessed value; unknown
+  ingredient quantities, skill ranks, statuses, locations, learning sources,
+  and drop-zone types remain explicitly unknown.
   With a gamepad, press Up from the top of the recipe list to reach its filters.
   For a skill field, press A to edit, use the D-pad to adjust the value, then
   press A to confirm or B to cancel.

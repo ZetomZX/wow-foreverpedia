@@ -42,7 +42,6 @@ local RECIPE_STATUS_LABELS = {
 
 local STATUS_BORDER_COLORS = {
     learned = { 0.22, 0.88, 0.34, 1 },
-    skill_ready = { 0.24, 0.66, 1.00, 1 },
 }
 
 local ACTUAL_SOURCE_FILTERS = {
@@ -149,15 +148,7 @@ function Catalog:ValidateSkillRange()
 end
 
 function Catalog:GetRecipeFrameState(recipe)
-    local status = self:GetRecipeLearnedStatus(recipe)
-    if status == "learned" then return "learned" end
-    if status ~= "unlearned" then return nil end
-    local requirement = tonumber(recipe and recipe.requiredSkillRank)
-    local profession = self.professionsByID
-        and self.professionsByID[recipe.requiredProfessionID]
-    local current = profession and profession.skillRank
-    if requirement and current and current >= requirement then return "skill_ready", profession end
-    return nil
+    return self:GetRecipeLearnedStatus(recipe) == "learned" and "learned" or nil
 end
 
 function Catalog:RecipePassesFilters(recipe)
@@ -351,15 +342,6 @@ function Catalog:SetActualSourceFilter(filter)
     self:RenderRecipes(true)
 end
 
-function Catalog:CycleActualSourceFilter()
-    for index, filter in ipairs(ACTUAL_SOURCE_FILTERS) do
-        if self.actualSourceFilter == filter then
-            self:SetActualSourceFilter(ACTUAL_SOURCE_FILTERS[index % #ACTUAL_SOURCE_FILTERS + 1])
-            return
-        end
-    end
-end
-
 function Catalog:SelectProfession(professionID)
     if self.selectedProfessionID == professionID then return end
     self.selectedProfessionID = professionID
@@ -424,6 +406,7 @@ function Catalog:RestoreState(state)
         self.maxSkillBox:SetText(self.maxSkillText)
         self.suppressSkillRange = false
     end
+    self:CloseFilterMenu()
     self:RenderAll()
 end
 
@@ -469,7 +452,7 @@ function Catalog:Layout(skipRender)
     local professionRows = math.max(1, math.min(#self.professionRows,
         math.floor(((self.professionPanel:GetHeight() or 300) - 92) / 34)))
     local recipeRows = math.max(1, math.min(#self.recipeRows,
-        math.floor(((self.recipePanel:GetHeight() or 300) - 199) / 54)))
+        math.floor(((self.recipePanel:GetHeight() or 300) - 88) / 54)))
     self.professionVisibleCount = professionRows
     self.recipeVisibleCount = recipeRows
     if not skipRender then self:RenderAll(true) end
@@ -486,19 +469,68 @@ function Catalog:RenderFilters()
     end
     update(self.allButton, self.filter == "all")
     update(self.mineButton, self.filter == "mine")
-    update(self.hideLearnedButton, self.hideLearned)
-    update(self.hideUnlearnedButton, self.hideUnlearned)
-    update(self.hideUnknownSourceButton, self.hideUnknownSource)
-    update(self.acquisitionAllButton, self.acquisitionFilter == "all")
-    update(self.acquisitionTrainerButton, self.acquisitionFilter == "trainer")
-    update(self.acquisitionItemButton, self.acquisitionFilter == "recipe_item")
-    self.actualSourceButton.label:SetText(L("catalog_recipe_item_source_filter",
-        L(ACTUAL_SOURCE_LABELS[self.actualSourceFilter])))
-    update(self.actualSourceButton, self.actualSourceFilter ~= "all")
+    local filtersActive = self.hideLearned or self.hideUnlearned or self.hideUnknownSource
+        or self.acquisitionFilter ~= "all" or self.actualSourceFilter ~= "all"
+    update(self.filterButton, filtersActive)
+    if self.filterArrow then
+        self.filterArrow:SetText(self:IsFilterMenuOpen() and "▲" or "▼")
+    end
+    self:RenderFilterMenu()
     if self.skillRangeError then
         self.skillRangeError:SetText(self.skillRangeErrorKey and L(self.skillRangeErrorKey) or "")
         self.skillRangeError:SetShown(self.skillRangeErrorKey ~= nil)
     end
+end
+
+function Catalog:IsFilterMenuOpen()
+    return self.filterMenu and self.filterMenu:IsShown()
+end
+
+function Catalog:RenderFilterMenu()
+    if not self.filterMenu then return end
+    for _, button in ipairs(self.filterMenu.buttons or {}) do
+        local selected
+        if button.filterKind == "toggle" then
+            selected = self[button.filterValue] == true
+        elseif button.filterKind == "acquisition" then
+            selected = self.acquisitionFilter == button.filterValue
+        elseif button.filterKind == "actual_source" then
+            selected = self.actualSourceFilter == button.filterValue
+        end
+        button.marker:SetText(selected
+            and (button.filterKind == "toggle" and "✓" or "●")
+            or (button.filterKind == "toggle" and "□" or "○"))
+        button.marker:SetTextColor(unpack(selected and COLORS.gold or COLORS.muted))
+        button.label:SetTextColor(unpack(selected and COLORS.normal or COLORS.muted))
+    end
+end
+
+function Catalog:CloseFilterMenu()
+    if self.filterMenu then self.filterMenu:Hide() end
+    if self.filterArrow then self.filterArrow:SetText("▼") end
+end
+
+function Catalog:PositionFilterMenu()
+    if not (self.filterMenu and self.filterButton) then return end
+    local menu, button = self.filterMenu, self.filterButton
+    menu:ClearAllPoints()
+    local below = button.GetBottom and button:GetBottom() or 0
+    local screenHeight = UIParent and UIParent.GetHeight and UIParent:GetHeight() or 0
+    local buttonTop = button.GetTop and button:GetTop() or 0
+    local above = math.max(0, screenHeight - buttonTop)
+    if below >= menu:GetHeight() + 8 or below >= above then
+        menu:SetPoint("TOPRIGHT", button, "BOTTOMRIGHT", 0, -4)
+    else
+        menu:SetPoint("BOTTOMRIGHT", button, "TOPRIGHT", 0, 4)
+    end
+end
+
+function Catalog:ToggleFilterMenu()
+    if not self.filterMenu then return end
+    local show = not self.filterMenu:IsShown()
+    if show then self:PositionFilterMenu() end
+    self.filterMenu:SetShown(show)
+    self:RenderFilters()
 end
 
 local function updateSlider(slider, offset, maximum)
@@ -558,15 +590,14 @@ function Catalog:RenderRecipeRows()
             button.icon:SetTexture(itemIcon(recipe.outputItemID) or 134400)
             local amount = recipe == self.selectedRecipe and self.selectedOutputQuantity
                 or recipe.outputQuantity
-            local quantity = amount
-                and L("catalog_quantity", amount)
-                or L("catalog_quantity_unknown")
             button.name:SetText(recipe.name or recipe.outputName or L("recipe"))
             button.meta:SetText(recipe.requiredSkillRank
                 and L("catalog_skill_short", recipe.requiredSkillRank)
                 or L("catalog_skill_unknown_short"))
             button.source:SetText(L(SOURCE_LABELS[recipe.learningKind] or "catalog_source_unknown"))
-            button.quantity:SetText(recipe.outputItemID > 0 and quantity or L("catalog_unknown_result"))
+            button.quantity:SetText(recipe.outputItemID > 0
+                and (amount and L("catalog_quantity", amount) or "")
+                or L("catalog_unknown_result"))
             local frameState = self:GetRecipeFrameState(recipe)
             button.statusState = frameState
             if frameState then
@@ -860,14 +891,8 @@ function Catalog:RenderDetails(preserveScroll)
     self:DetailLine(L("catalog_recipe_id", recipe.recipeID, recipe.professionName),
         "GameFontHighlightSmall", COLORS.muted, 2, 4)
     local learnedStatus = self:GetRecipeLearnedStatus(recipe)
-    self:DetailLine(L("catalog_recipe_status", L(RECIPE_STATUS_LABELS[learnedStatus])),
+    self:DetailLine(L(RECIPE_STATUS_LABELS[learnedStatus]),
         "GameFontHighlightSmall", learnedStatus == "unknown" and COLORS.muted or COLORS.normal, 2, 4)
-    local frameState, requiredProfession = self:GetRecipeFrameState(recipe)
-    if frameState == "skill_ready" then
-        self:DetailLine(L("catalog_status_skill_ready_tooltip",
-            requiredProfession.name, requiredProfession.skillRank,
-            recipe.requiredSkillRank), "GameFontHighlightSmall", COLORS.muted, 2, 4)
-    end
 
     self:DetailHeading(L("catalog_result"))
     local quantity = ns.DataProvider:GetCatalogRecipeOutputQuantity(recipe)
@@ -875,8 +900,7 @@ function Catalog:RenderDetails(preserveScroll)
     if recipe.outputItemID and recipe.outputItemID > 0 then
         self:DetailItem(recipe.outputItemID,
             recipe.outputName or ns.GetItemName(recipe.outputItemID),
-            quantity and L("catalog_quantity", quantity)
-                or L("catalog_quantity_unknown"))
+            quantity and L("catalog_quantity", quantity) or nil)
     else
         self:DetailLine(L("catalog_unknown_result"), "GameFontHighlight", COLORS.muted, 4, 4)
     end
@@ -891,9 +915,6 @@ function Catalog:RenderDetails(preserveScroll)
             recipe.requiredProfessionName or recipe.professionName),
             "GameFontHighlight", COLORS.muted, 3, 4)
     end
-    self:DetailLine(L("catalog_not_character_level"),
-        "GameFontHighlightSmall", COLORS.muted, 2, 4)
-
     self:DetailHeading(L("ingredients"))
     if #(recipe.ingredients or {}) == 0 then
         self:DetailLine(L("no_ingredients"), "GameFontHighlight", COLORS.muted, 4, 4)
@@ -1002,6 +1023,7 @@ end
 function Catalog:Hide()
     if self.minSkillBox then self.minSkillBox:ClearFocus() end
     if self.maxSkillBox then self.maxSkillBox:ClearFocus() end
+    self:CloseFilterMenu()
     if self.root then self.root:Hide() end
 end
 
@@ -1235,63 +1257,22 @@ function Catalog:Attach(parent)
     self.listHint:SetPoint("TOPRIGHT", -12, -12)
     self.listHint:Hide()
 
-    local hideLearned = createTextButton(recipes, 24)
-    hideLearned:SetPoint("TOPLEFT", 8, -32)
-    hideLearned:SetWidth(116)
-    local hideLearnedLabel = hideLearned:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    hideLearnedLabel:SetPoint("CENTER")
-    hideLearnedLabel:SetText(L("catalog_hide_learned"))
-    hideLearned.label = hideLearnedLabel
-    hideLearned:SetScript("OnClick", function() Catalog:SetStatusFilter("learned") end)
-    hideLearned.fpGamepadActivate = function() Catalog:SetStatusFilter("learned") end
-
-    local hideUnlearned = createTextButton(recipes, 24)
-    hideUnlearned:SetPoint("LEFT", hideLearned, "RIGHT", 7, 0)
-    hideUnlearned:SetWidth(126)
-    local hideUnlearnedLabel = hideUnlearned:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    hideUnlearnedLabel:SetPoint("CENTER")
-    hideUnlearnedLabel:SetText(L("catalog_hide_unlearned"))
-    hideUnlearned.label = hideUnlearnedLabel
-    hideUnlearned:SetScript("OnClick", function() Catalog:SetStatusFilter("unlearned") end)
-    hideUnlearned.fpGamepadActivate = function() Catalog:SetStatusFilter("unlearned") end
-
-    local unknownStatusHint = recipes:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-    unknownStatusHint:SetPoint("LEFT", hideUnlearned, "RIGHT", 8, 0)
-    unknownStatusHint:SetPoint("RIGHT", -8, 0)
-    unknownStatusHint:SetJustifyH("LEFT")
-    unknownStatusHint:SetText(L("catalog_unknown_status_visible"))
-
-    local hideUnknownSource = createTextButton(recipes, 24)
-    hideUnknownSource:SetPoint("TOPLEFT", 8, -61)
-    hideUnknownSource:SetWidth(238)
-    local hideUnknownSourceLabel = hideUnknownSource:CreateFontString(
-        nil, "OVERLAY", "GameFontHighlightSmall")
-    hideUnknownSourceLabel:SetPoint("CENTER")
-    hideUnknownSourceLabel:SetText(L("catalog_hide_unknown_sources"))
-    hideUnknownSource.label = hideUnknownSourceLabel
-    hideUnknownSource:SetScript("OnClick", function() Catalog:SetKnownSourceFilter() end)
-    hideUnknownSource.fpGamepadActivate = function() Catalog:SetKnownSourceFilter() end
-
-    local skillRangeLabel = recipes:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    skillRangeLabel:SetPoint("TOPLEFT", 10, -94)
-    skillRangeLabel:SetText(L("catalog_skill_range_filter"))
-    skillRangeLabel:SetTextColor(unpack(COLORS.muted))
     local minimumLabel = recipes:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    minimumLabel:SetPoint("LEFT", skillRangeLabel, "RIGHT", 12, 0)
+    minimumLabel:SetPoint("TOPLEFT", 10, -37)
     minimumLabel:SetText(L("catalog_skill_min"))
     local minimumBox = CreateFrame("EditBox", nil, recipes, "InputBoxTemplate")
-    minimumBox:SetSize(54, 24)
-    minimumBox:SetPoint("LEFT", minimumLabel, "RIGHT", 5, 0)
+    minimumBox:SetSize(50, 24)
+    minimumBox:SetPoint("LEFT", minimumLabel, "RIGHT", 4, 0)
     minimumBox:SetAutoFocus(false)
     minimumBox:SetMaxLetters(4)
     if minimumBox.SetNumeric then minimumBox:SetNumeric(true) end
     minimumBox:SetTextInsets(7, 7, 0, 0)
     local maximumLabel = recipes:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    maximumLabel:SetPoint("LEFT", minimumBox, "RIGHT", 10, 0)
+    maximumLabel:SetPoint("LEFT", minimumBox, "RIGHT", 8, 0)
     maximumLabel:SetText(L("catalog_skill_max"))
     local maximumBox = CreateFrame("EditBox", nil, recipes, "InputBoxTemplate")
-    maximumBox:SetSize(54, 24)
-    maximumBox:SetPoint("LEFT", maximumLabel, "RIGHT", 5, 0)
+    maximumBox:SetSize(50, 24)
+    maximumBox:SetPoint("LEFT", maximumLabel, "RIGHT", 4, 0)
     maximumBox:SetAutoFocus(false)
     maximumBox:SetMaxLetters(4)
     if maximumBox.SetNumeric then maximumBox:SetNumeric(true) end
@@ -1321,56 +1302,103 @@ function Catalog:Attach(parent)
     configureSkillBox(maximumBox, "maximum", minimumBox)
     self.minSkillBox, self.maxSkillBox = minimumBox, maximumBox
     local skillRangeError = recipes:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-    skillRangeError:SetPoint("TOPLEFT", 10, -121)
+    skillRangeError:SetPoint("TOPLEFT", 10, -63)
     skillRangeError:SetPoint("RIGHT", -8, 0)
     skillRangeError:SetJustifyH("LEFT")
     skillRangeError:SetTextColor(1, 0.30, 0.24)
     skillRangeError:Hide()
     self.skillRangeError = skillRangeError
 
-    local acquisitionLabel = recipes:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    acquisitionLabel:SetPoint("TOPLEFT", 10, -140)
-    acquisitionLabel:SetText(L("catalog_acquisition_filter"))
-    acquisitionLabel:SetTextColor(unpack(COLORS.muted))
-    local function acquisitionButton(anchor, width, label, filter)
-        local button = createTextButton(recipes, 24)
-        button:SetPoint("LEFT", anchor, "RIGHT", 7, 0)
-        button:SetWidth(width)
-        local text = button:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        text:SetPoint("CENTER")
-        text:SetText(label)
-        button.label = text
-        button:SetScript("OnClick", function() Catalog:SetAcquisitionFilter(filter) end)
-        button.fpGamepadActivate = function() Catalog:SetAcquisitionFilter(filter) end
-        return button
+    local filterButton = createTextButton(recipes, 24)
+    filterButton:SetPoint("TOPRIGHT", -8, -32)
+    filterButton:SetWidth(92)
+    filterButton.label = filterButton:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    filterButton.label:SetPoint("LEFT", 9, 0)
+    filterButton.label:SetText(L("catalog_filters"))
+    local filterArrow = filterButton:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    filterArrow:SetPoint("RIGHT", -8, 0)
+    filterArrow:SetText("▼")
+    filterButton:SetScript("OnClick", function() Catalog:ToggleFilterMenu() end)
+    filterButton.fpGamepadActivate = function() Catalog:ToggleFilterMenu() end
+    self.filterButton, self.filterArrow = filterButton, filterArrow
+
+    local filterMenu = CreateFrame("Frame", nil, recipes, "BackdropTemplate")
+    filterMenu:SetSize(286, 348)
+    filterMenu:SetPoint("TOPRIGHT", filterButton, "BOTTOMRIGHT", 0, -4)
+    filterMenu:SetFrameStrata("DIALOG")
+    filterMenu:SetFrameLevel(recipes:GetFrameLevel() + 30)
+    if filterMenu.SetClampedToScreen then filterMenu:SetClampedToScreen(true) end
+    setBackdrop(filterMenu, { 0.025, 0.022, 0.018, 0.98 }, COLORS.border)
+    filterMenu.buttons = {}
+    filterMenu:Hide()
+    self.filterMenu = filterMenu
+
+    local cursorY = 8
+    local function addGroup(title)
+        local heading = filterMenu:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        heading:SetPoint("TOPLEFT", 10, -cursorY)
+        heading:SetPoint("RIGHT", -10, 0)
+        heading:SetJustifyH("LEFT")
+        heading:SetText(title)
+        heading:SetTextColor(unpack(COLORS.gold))
+        cursorY = cursorY + 22
     end
-    local acquisitionAll = acquisitionButton(acquisitionLabel, 48, L("catalog_all"), "all")
-    local acquisitionTrainer = acquisitionButton(acquisitionAll, 72,
-        L("catalog_source_trainer"), "trainer")
-    local acquisitionItem = acquisitionButton(acquisitionTrainer, 104,
-        L("catalog_source_item"), "recipe_item")
-    local actualSource = createTextButton(recipes, 24)
-    actualSource:SetPoint("TOPLEFT", 8, -164)
-    actualSource:SetPoint("RIGHT", -8, 0)
-    actualSource.label = actualSource:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    actualSource.label:SetPoint("CENTER")
-    actualSource:SetScript("OnClick", function() Catalog:CycleActualSourceFilter() end)
-    self.hideLearnedButton, self.hideUnlearnedButton = hideLearned, hideUnlearned
-    self.hideUnknownSourceButton = hideUnknownSource
-    self.acquisitionAllButton = acquisitionAll
-    self.acquisitionTrainerButton = acquisitionTrainer
-    self.acquisitionItemButton = acquisitionItem
-    self.actualSourceButton = actualSource
-    self.recipeFilterControls = {
-        hideLearned, hideUnlearned, hideUnknownSource, minimumBox, maximumBox,
-        acquisitionAll, acquisitionTrainer, acquisitionItem,
-        actualSource,
-    }
+    local function addOption(kind, value, label)
+        local button = CreateFrame("Button", nil, filterMenu)
+        button:SetHeight(22)
+        button:SetPoint("TOPLEFT", 5, -cursorY)
+        button:SetPoint("TOPRIGHT", -5, -cursorY)
+        local highlight = button:CreateTexture(nil, "HIGHLIGHT")
+        highlight:SetAllPoints()
+        highlight:SetColorTexture(1, 0.78, 0.25, 0.10)
+        local marker = button:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+        marker:SetPoint("LEFT", 7, 0)
+        marker:SetWidth(18)
+        local text = button:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        text:SetPoint("LEFT", marker, "RIGHT", 4, 0)
+        text:SetPoint("RIGHT", -6, 0)
+        text:SetJustifyH("LEFT")
+        text:SetText(label)
+        button.marker, button.label = marker, text
+        button.filterKind, button.filterValue = kind, value
+        button.fpGamepadOrder = #filterMenu.buttons + 1
+        local function activate()
+            if kind == "toggle" then
+                if value == "hideLearned" then Catalog:SetStatusFilter("learned")
+                elseif value == "hideUnlearned" then Catalog:SetStatusFilter("unlearned")
+                else Catalog:SetKnownSourceFilter() end
+            elseif kind == "acquisition" then
+                Catalog:SetAcquisitionFilter(value)
+            else
+                Catalog:SetActualSourceFilter(value)
+            end
+        end
+        button:SetScript("OnClick", activate)
+        button.fpGamepadActivate = activate
+        filterMenu.buttons[#filterMenu.buttons + 1] = button
+        cursorY = cursorY + 24
+    end
+
+    addGroup(L("catalog_filter_visibility_group"))
+    addOption("toggle", "hideLearned", L("catalog_hide_learned"))
+    addOption("toggle", "hideUnlearned", L("catalog_hide_unlearned"))
+    addOption("toggle", "hideUnknownSource", L("catalog_hide_unknown_sources"))
+    cursorY = cursorY + 5
+    addGroup(L("catalog_filter_learning_group"))
+    addOption("acquisition", "all", L("catalog_all"))
+    addOption("acquisition", "trainer", L("catalog_source_trainer"))
+    addOption("acquisition", "recipe_item", L("catalog_source_item"))
+    cursorY = cursorY + 5
+    addGroup(L("catalog_filter_actual_source_group"))
+    for _, filter in ipairs(ACTUAL_SOURCE_FILTERS) do
+        addOption("actual_source", filter, L(ACTUAL_SOURCE_LABELS[filter]))
+    end
+    self.recipeFilterControls = { minimumBox, maximumBox, filterButton }
 
     self.recipeRows = {}
     for index = 1, 20 do
         local button = createTextButton(recipes, 50)
-        button:SetPoint("TOPLEFT", 8, -193 - (index - 1) * 54)
+        button:SetPoint("TOPLEFT", 8, -82 - (index - 1) * 54)
         button:SetPoint("RIGHT", -22, 0)
         local rowIcon = button:CreateTexture(nil, "ARTWORK")
         rowIcon:SetSize(38, 38)
@@ -1405,36 +1433,18 @@ function Catalog:Attach(parent)
         button:SetScript("OnClick", function(self)
             if self.recipe then Catalog:SelectRecipe(self.recipe.recipeID) end
         end)
-        button:SetScript("OnEnter", function(self)
-            if not self.recipe then return end
-            local state, requiredProfession = Catalog:GetRecipeFrameState(self.recipe)
-            if not state then return end
-            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-            GameTooltip:SetText(L(state == "learned"
-                and "catalog_status_learned_label" or "catalog_status_skill_ready_label"))
-            if state == "learned" then
-                GameTooltip:AddLine(L("catalog_status_learned_tooltip"), 0.22, 0.88, 0.34, true)
-            else
-                GameTooltip:AddLine(L("catalog_status_skill_ready_tooltip",
-                    requiredProfession.name,
-                    requiredProfession.skillRank,
-                    self.recipe.requiredSkillRank), 0.24, 0.66, 1, true)
-            end
-            GameTooltip:Show()
-        end)
-        button:SetScript("OnLeave", function() GameTooltip:Hide() end)
         button.fpGamepadActivate = function(self)
             if self.recipe then Catalog:SelectRecipe(self.recipe.recipeID) end
         end
         self.recipeRows[index] = button
     end
     local recipeEmpty = recipes:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-    recipeEmpty:SetPoint("TOPLEFT", 14, -207)
+    recipeEmpty:SetPoint("TOPLEFT", 14, -96)
     recipeEmpty:SetPoint("RIGHT", -14, 0)
     recipeEmpty:SetTextColor(unpack(COLORS.muted))
     self.recipeEmpty = recipeEmpty
     local recipeSlider = createSlider(recipes)
-    recipeSlider:SetPoint("TOPRIGHT", -4, -195)
+    recipeSlider:SetPoint("TOPRIGHT", -4, -84)
     recipeSlider:SetPoint("BOTTOMRIGHT", -4, 10)
     recipeSlider:SetScript("OnValueChanged", function(self, value)
         if self.updating then return end

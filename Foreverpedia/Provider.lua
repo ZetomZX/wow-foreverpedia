@@ -1048,24 +1048,23 @@ function Provider:GetCraftRecipesForOutput(itemID)
 end
 
 function Provider:DetectPlayerProfessions()
-    local owned, skillRanks = {}, {}
+    local owned = {}
     if type(GetProfessions) ~= "function" or type(GetProfessionInfo) ~= "function" then
-        return owned, skillRanks
+        return owned
     end
     local ok, primary, secondary, archaeology, fishing, cooking, firstAid =
         pcall(GetProfessions)
-    if not ok then return owned, skillRanks end
+    if not ok then return owned end
     local professions = ns.RecipeData and ns.RecipeData.professions or {}
     local slots = { primary, secondary, archaeology, fishing, cooking, firstAid }
     for slot = 1, 6 do
         local professionIndex = slots[slot]
         if professionIndex then
-            local infoOK, name, _, skillRank, _, _, _, skillLine =
+            local infoOK, name, _, _, _, _, _, skillLine =
                 pcall(GetProfessionInfo, professionIndex)
             if infoOK then
                 if skillLine and professions[skillLine] then
                     owned[skillLine] = true
-                    skillRanks[skillLine] = tonumber(skillRank)
                 elseif name then
                     for professionID, professionName in pairs(professions) do
                         if professionName == name or ns.GetProfessionName(professionID) == name then
@@ -1076,12 +1075,12 @@ function Provider:DetectPlayerProfessions()
             end
         end
     end
-    return owned, skillRanks
+    return owned
 end
 
 function Provider:GetProfessionCatalog()
     local data = ns.RecipeData or {}
-    local owned, skillRanks = self:DetectPlayerProfessions()
+    local owned = self:DetectPlayerProfessions()
     local professionsByID = {}
     local function professionFor(professionID)
         if not professionsByID[professionID] then
@@ -1090,7 +1089,6 @@ function Provider:GetProfessionCatalog()
                 name = professionID == 0 and L("unknown_profession") or ns.GetProfessionName(professionID),
                 icon = data.professionIcons and data.professionIcons[professionID],
                 owned = owned[professionID] == true,
-                skillRank = skillRanks[professionID],
                 recipes = {},
             }
         end
