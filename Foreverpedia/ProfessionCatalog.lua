@@ -444,7 +444,7 @@ end
 function Catalog:SetTopOffset(offset)
     if self.rail then
         self.rail:ClearAllPoints()
-        self.rail:SetPoint("TOPLEFT", self.parent, "TOPLEFT", 8, offset)
+        self.rail:SetPoint("TOPLEFT", self.parent, "TOPLEFT", 20, offset)
     end
     if self.root then
         self.root:ClearAllPoints()
