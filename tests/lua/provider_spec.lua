@@ -381,9 +381,10 @@ namespace.QuestieSnapshot.npcs[53] = { [1] = "Unknown Mob", [5] = 900 }
 data.learning[501] = { items = { { 501 } } }
 data.learning[502] = { items = { { 502 } } }
 data.learning[503] = { items = { { 503 } } }
-data.learning[504] = { trainers = { { 11, 42 } }, items = { { 504 } } }
+data.learning[504] = { trainers = { { 11, 42 } } }
 data.learning[505] = { items = { { 505 } } }
 data.learning[506] = { items = { { 506 } } }
+data.learning[507] = { items = { { 507 } } }
 namespace.QuestieSnapshot.items[505] = { [3] = { 30 } }
 namespace.Storage:Remember(503, "sources", {
     kind = "quest_reward", questID = 404, name = "Observed quest",
@@ -396,7 +397,13 @@ local function factsFor(recipeID)
 end
 assert(factsFor(503).known and factsFor(503).recipe_quest,
     "observed quest rewards are confirmed sources")
-assert(not factsFor(504).known, "a historical-only trainer and a teaching item are just leads")
+local classicTrainer = provider:GetCatalogRecipeLearningSources(504)
+assert(#classicTrainer == 1 and classicTrainer[1].kind == "trainer" and classicTrainer[1].historical)
+assert(factsFor(504).known, "a Classic Era trainer is a source even without a live observation")
+assert(not factsFor(203).known, "an empty source list is unknown")
+local placeholder = provider:GetCatalogRecipeLearningSources(507)
+assert(#placeholder == 1 and placeholder[1].kind == "recipe_unknown")
+assert(not factsFor(507).known, "a teaching item with no acquisition method is unknown")
 assert(factsFor(506).known, "an observed catch is a known source")
 local liveQuestie = LibQuestieDB
 LibQuestieDB = nil

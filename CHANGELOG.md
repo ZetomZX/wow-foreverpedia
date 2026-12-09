@@ -20,8 +20,8 @@ and the project uses semantic version numbers for public releases.
   creature sources are grouped into independently expandable zones with
   clickable verified map locations.
 - Added inclusive minimum and maximum profession-skill filters, a switch for
-  hiding recipes without a confirmed source, and recipe-item filters for
-  open-world drops, dungeon drops, vendors, and quests.
+  hiding recipes without a recorded acquisition method, and recipe-item filters
+  for open-world drops, dungeon drops, vendors, and quests.
 - Added distinct recipe-list frames for confirmed learned recipes and confirmed
   unlearned recipes whose known profession requirement is met, without treating
   that rank as proof of purchase or other requirements.

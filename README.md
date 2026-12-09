@@ -88,11 +88,12 @@ QuestieDB addon is never embedded in Foreverpedia release archives.
   list or details. From the Items list, move left to reach the book tabs.
   Recipes are ordered by required profession skill. Independent controls hide
   confirmed learned or unlearned recipes while leaving unknown status visible;
-  filter an inclusive required-skill range; hide recipes without a confirmed
-  learning or acquisition source; and select all, trainer, or recipe-item
-  learning methods. A separate recipe-item source filter selects open-world
-  drops, dungeon drops, vendors, or quests, and mixed-source recipes match each
-  applicable choice. Recipe-item creature drops are grouped into expandable
+  filter an inclusive required-skill range; hide recipes with no recorded
+  acquisition method; and select all, trainer, or recipe-item learning methods.
+  Classic Era trainers count as recorded sources. A teaching-item link alone
+  leaves the acquisition method unknown. A separate recipe-item source filter
+  selects open-world drops, dungeon drops, vendors, or quests, and mixed-source
+  recipes match each applicable choice. Recipe-item creature drops are grouped into expandable
   zones, with verified locations opening the native map. Confirmed learned
   recipes and confirmed unlearned recipes whose known profession requirement
   is met use distinct inner frames; the latter does not claim that purchase or
@@ -101,9 +102,6 @@ QuestieDB addon is never embedded in Foreverpedia release archives.
   With a gamepad, press Up from the top of the recipe list to reach its filters.
   For a skill field, press A to edit, use the D-pad to adjust the value, then
   press A to confirm or B to cancel.
-  is met use distinct inner frames; the latter does not claim that purchase or
-  other conditions are satisfied. Unknown quantities, skill ranks, statuses,
-  locations, learning sources, and drop-zone types remain explicitly unknown.
 - Click the movable button around the minimap, or enter `/fp`, to open the
   window with the search field focused. The button can be hidden either in
   Foreverpedia's `Options` panel or under the game's AddOns settings.

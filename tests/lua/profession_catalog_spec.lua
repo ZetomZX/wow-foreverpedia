@@ -75,7 +75,7 @@ local recipeStatuses = {
 }
 local learningSources = {
     [201] = {
-        { kind = "trainer", name = "Trainer Only" },
+        { kind = "trainer", name = "Classic Era Trainer", historical = true },
     },
     [202] = {
         { kind = "recipe_unknown", name = "Pattern only", recipeItemID = 902 },
@@ -185,13 +185,17 @@ catalog.hideLearned, catalog.hideUnlearned, catalog.acquisitionFilter = false, f
 local sourceFilterRecipes = {
     filterRecipes[1], filterRecipes[2], filterRecipes[3],
     { recipeID = 204, name = "Four", acquisitionTypes = { recipe_item = true } },
+    { recipeID = 205, name = "Five" },
 }
 catalog.hideUnknownSource, catalog.actualSourceFilter = true, "all"
 filtered = catalog:GetFilteredRecipes({ recipes = sourceFilterRecipes })
 local knownIDs = {}
 for _, recipe in ipairs(filtered) do knownIDs[recipe.recipeID] = true end
-assert(#filtered == 3 and knownIDs[201] and knownIDs[203] and knownIDs[204],
-    "trainer and classified or unclassified concrete item sources are known; item links alone are not")
+assert(knownIDs[201], "a Classic Era trainer alone keeps the recipe visible")
+assert(not knownIDs[202], "a teaching-item placeholder alone is hidden")
+assert(not knownIDs[205], "a recipe with an empty source list is hidden")
+assert(#filtered == 3 and knownIDs[203] and knownIDs[204],
+    "classified and unclassified concrete item sources both keep recipes visible")
 for _, sourceFilter in ipairs({ "drop_world", "drop_dungeon", "recipe_vendor", "recipe_quest" }) do
     catalog.actualSourceFilter = sourceFilter
     filtered = catalog:GetFilteredRecipes({ recipes = sourceFilterRecipes })

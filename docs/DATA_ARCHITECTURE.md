@@ -155,10 +155,13 @@ status API has independently confirmed that the recipe is unlearned. Meeting
 the numeric rank is not treated as evidence that the recipe can be bought or
 that any other condition has been met.
 
-Recipe-item source filters use the same provider relations as recipe details.
-An observed trainer or a confirmed vendor, creature, object, container, quest,
-or fishing relation qualifies as a known source. Historical trainer leads and
-teaching-item links remain visible in the details. Creature drops use QuestieDB Forever's explicit
+Recipe source filters use the same provider relations as recipe details.
+The source visibility switch hides empty lists and lists containing only
+`recipe_unknown` placeholders for teaching items with no acquisition method.
+Any recorded acquisition method keeps a recipe visible. Classic Era trainer
+records qualify and retain their historical label in the details.
+
+Creature drops use QuestieDB Forever's explicit
 dungeon-area annotations or the base AreaID-to-UiMapID table combined with
 the client's map type. The snapshot imports these two optional lookup tables
 from the pinned `support/Forever/Zones/areaIdToUiMapId.lua`; legacy display map

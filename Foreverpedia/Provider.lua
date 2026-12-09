@@ -1194,7 +1194,7 @@ end
 function Provider:SummarizeCatalogRecipeSources(sources)
     local facts = {}
     for _, source in ipairs(sources) do
-        if source.kind ~= "recipe_unknown" and not source.historical then facts.known = true end
+        if source.kind ~= "recipe_unknown" then facts.known = true end
         if source.kind == "recipe_vendor" then facts.recipe_vendor = true end
         if source.kind == "recipe_quest" then facts.recipe_quest = true end
         if source.kind == "recipe_drop" then
