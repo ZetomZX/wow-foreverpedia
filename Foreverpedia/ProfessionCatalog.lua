@@ -7,6 +7,8 @@ local setBackdrop = ns.Theme.SetBackdrop
 local FILTER_ARROW_UP = "Interface\\Buttons\\UI-ScrollBar-ScrollUpButton-Up"
 local FILTER_ARROW_DOWN = "Interface\\Buttons\\UI-ScrollBar-ScrollDownButton-Up"
 local SECTION_BOOKMARK_TEXTURE = "Interface\\AddOns\\Foreverpedia\\Media\\SectionBookmarks.tga"
+local SECTION_BOOKMARK_WIDTH = 50
+local SECTION_BOOKMARK_ACTIVE_OFFSET = -5
 
 local Catalog = {
     filter = "all",
@@ -434,8 +436,10 @@ function Catalog:UpdateSectionButtons(section)
     for key, button in pairs(self.sectionButtons or {}) do
         local active = key == section
         local color = active and COLORS.gold or COLORS.muted
-        -- The right half of the ribbon row has the active outline and pointer.
-        button.ribbon:SetTexCoord(active and 0.5 or 0, active and 1 or 0.5, 0, 160 / 256)
+        local textureX = active and 64 or 0
+        button.ribbon:SetTexCoord(textureX / 128, (textureX + SECTION_BOOKMARK_WIDTH) / 128, 0, 160 / 256)
+        button:ClearAllPoints()
+        button:SetPoint("TOPLEFT", active and SECTION_BOOKMARK_ACTIVE_OFFSET or 0, button.railY)
         button.icon:SetVertexColor(unpack(color))
         button.label:SetTextColor(unpack(color))
     end
@@ -444,7 +448,7 @@ end
 function Catalog:SetTopOffset(offset)
     if self.rail then
         self.rail:ClearAllPoints()
-        self.rail:SetPoint("TOPLEFT", self.parent, "TOPLEFT", 20, offset)
+        self.rail:SetPoint("TOPLEFT", self.parent, "TOPLEFT", 38, offset)
     end
     if self.root then
         self.root:ClearAllPoints()
@@ -1049,7 +1053,7 @@ function Catalog:Attach(parent)
     self.parent = parent
 
     local rail = CreateFrame("Frame", nil, parent)
-    rail:SetSize(64, 306)
+    rail:SetSize(SECTION_BOOKMARK_WIDTH, 306)
     self.rail = rail
     self.sectionButtons = {}
     local definitions = {
@@ -1059,8 +1063,8 @@ function Catalog:Attach(parent)
     local offset = 0
     for _, definition in ipairs(definitions) do
         local button = CreateFrame("Button", nil, rail)
-        button:SetSize(64, definition.height)
-        button:SetPoint("TOPLEFT", 0, -offset)
+        button:SetSize(SECTION_BOOKMARK_WIDTH, definition.height)
+        button.railY = -offset
         offset = offset + definition.height + 14
         local ribbon = button:CreateTexture(nil, "ARTWORK")
         ribbon:SetAllPoints()
