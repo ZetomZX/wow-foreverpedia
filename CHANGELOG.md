@@ -16,7 +16,8 @@ and the project uses semantic version numbers for public releases.
 - Added a searchable Professions catalog alongside the Items section. Browse
   all professions or your character's professions, see each recipe's result,
   ingredients and learning sources, and return from related item pages with
-  Back. Both sections have ribbon bookmarks and support gamepad navigation.
+  Back. Both sections have ribbon bookmarks next to the panel and support
+  gamepad navigation. The active bookmark has a gold outline and shifts left.
 - Recipes sort by required profession skill. Use the minimum and maximum
   fields and the Filters menu to narrow the list by learned status, learning
   method, or recipe-item source. You can also hide recipes without a known
