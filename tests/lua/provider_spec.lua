@@ -19,7 +19,11 @@ C_Map = {
     GetAreaInfo = function(id)
         return id == 12 and "Elwynn Forest" or nil
     end,
+    GetMapInfo = function(id)
+        return id == 1002 and { name = "Elwynn Forest", mapType = 3 } or nil
+    end,
 }
+Enum = { UIMapType = { Zone = 3, Dungeon = 4 } }
 C_Spell = {
     GetSpellInfo = function(id)
         return { name = "Spell " .. id }
@@ -33,13 +37,19 @@ LibQuestieDB = {
     RequireContract = function(required)
         return required == 1, required == 1 and nil or "bad contract"
     end,
+    Support = {
+        Get = function(key)
+            assert(key == "ZoneDB")
+            return { private = { areaIdToUiMapId = { [12] = 1002 } } }
+        end,
+    },
 }
 ItemDB = {
     Exists = function(id) return id == 100 or id == 103 or id == 109 end,
     npcDrops = function(id) return id == 100 and { 10 } or {} end,
     vendors = function(id) return id == 100 and { 11 } or {} end,
     objectDrops = function(id)
-        return id == 103 and { 20, 21 } or { 20 }
+        return id == 103 and { 20, 21 } or id == 100 and { 20 } or {}
     end,
     itemDrops = function(id) return id == 100 and { 30 } or {} end,
     questRewards = function(id) return id == 100 and { 40 } or {} end,
@@ -313,7 +323,7 @@ GetBuildInfo = function() return "1.60.1", "71139" end
 GetProfessions = function() return nil, nil, nil, nil, nil, 9 end
 GetProfessionInfo = function(index)
     assert(index == 9)
-    return "Tailoring", nil, nil, nil, nil, nil, 197
+    return "Tailoring", nil, 150, 300, nil, nil, 197
 end
 namespace.Storage:SaveObservedRecipe(200, {
     professionID = 0, outputItemID = 0, outputQuantity = 1, clientBuild = "71139",
@@ -334,6 +344,7 @@ for _, profession in ipairs(provider:GetProfessionCatalog()) do
     professions[profession.professionID] = profession
 end
 assert(professions[197].owned and not professions[186].owned)
+assert(professions[197].skillRank == 150 and professions[186].skillRank == nil)
 assert(#professions[393].recipes == 0, "professions without recipes remain visible")
 assert(#professions[186].recipes == 1, "shared spell keeps its other profession")
 local recipes = {}
@@ -354,6 +365,51 @@ local sources = {}
 for _, source in ipairs(provider:GetCatalogRecipeLearningSources(200)) do sources[source.kind] = source end
 assert(sources.trainer.historical and sources.recipe_vendor.recipeItemID == 100)
 assert(sources.recipe_drop and sources.recipe_quest and sources.recipe_object)
+assert(sources.recipe_drop.dropContexts and sources.recipe_drop.dropContexts.drop_world,
+    "Questie AreaID mapping and client map type should confirm an open-world drop")
+local sourceFacts = provider:SummarizeCatalogRecipeSources(provider:GetCatalogRecipeLearningSources(200))
+assert(sourceFacts.known and sourceFacts.recipe_vendor and sourceFacts.recipe_quest
+    and sourceFacts.drop_world and not sourceFacts.drop_dungeon,
+    "mixed confirmed sources should expose every matching actual-source filter")
+namespace.QuestieSnapshot.areaToUiMapID = { [12] = 1002 }
+namespace.QuestieSnapshot.dungeonAreas = { [209] = true }
+namespace.QuestieSnapshot.items[501] = { { 51, 52, 53 } }
+namespace.QuestieSnapshot.items[502] = { { 53 } }
+namespace.QuestieSnapshot.npcs[51] = { [1] = "World Mob", [5] = 12 }
+namespace.QuestieSnapshot.npcs[52] = { [1] = "Dungeon Mob", [5] = 209 }
+namespace.QuestieSnapshot.npcs[53] = { [1] = "Unknown Mob", [5] = 900 }
+data.learning[501] = { items = { { 501 } } }
+data.learning[502] = { items = { { 502 } } }
+data.learning[503] = { items = { { 503 } } }
+data.learning[504] = { trainers = { { 11, 42 } }, items = { { 504 } } }
+data.learning[505] = { items = { { 505 } } }
+data.learning[506] = { items = { { 506 } } }
+namespace.QuestieSnapshot.items[505] = { [3] = { 30 } }
+namespace.Storage:Remember(503, "sources", {
+    kind = "quest_reward", questID = 404, name = "Observed quest",
+})
+namespace.Storage:Remember(506, "sources", {
+    kind = "fishing", name = "Observed catch",
+})
+local function factsFor(recipeID)
+    return provider:SummarizeCatalogRecipeSources(provider:GetCatalogRecipeLearningSources(recipeID))
+end
+assert(factsFor(503).known and factsFor(503).recipe_quest,
+    "observed quest rewards are confirmed sources")
+assert(not factsFor(504).known, "a historical-only trainer and a teaching item are just leads")
+assert(factsFor(506).known, "an observed catch is a known source")
+local liveQuestie = LibQuestieDB
+LibQuestieDB = nil
+assert(provider:Initialize())
+local standaloneFacts = factsFor(501)
+assert(standaloneFacts.known and standaloneFacts.drop_world and standaloneFacts.drop_dungeon,
+    "the compact data can classify both world and dungeon coordinates without QuestieDB")
+assert(factsFor(505).known, "a recipe item with a confirmed container is a known source")
+local unclassified = factsFor(502)
+assert(unclassified.known and not unclassified.drop_world and not unclassified.drop_dungeon,
+    "a concrete source without a verified zone type remains known")
+LibQuestieDB = liveQuestie
+assert(provider:Initialize())
 assert(not provider:GetCatalogRecipeOutputQuantity(recipes[200]))
 C_TradeSkillUI = {
     GetRecipeOutputItemData = function() return { itemID = 300, quantity = 1 } end,

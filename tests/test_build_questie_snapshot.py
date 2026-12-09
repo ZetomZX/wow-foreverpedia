@@ -34,6 +34,13 @@ class QuestieSnapshotTests(unittest.TestCase):
         self.assertIn('Слуга Азоры', generated)
         self.assertRegex(generated, r"\[3693\]=\{[^\n]*\[7\]=\{547\}")
         self.assertRegex(generated, r"\[5085\]=\{[^\n]*\[7\]=\{899\}")
+        area_mapping = generated.split("    areaToUiMapID = {", 1)[1].split("    },", 1)[0]
+        self.assertIn("[12]=1429,", area_mapping)
+        self.assertNotIn("[209]=310,", area_mapping, "legacy display aliases are excluded")
+        dungeon_areas = generated.split("    dungeonAreas = {", 1)[1]
+        self.assertIn("[209]=true,", dungeon_areas)
+        self.assertIn("[10011]=true,", dungeon_areas)
+        self.assertNotIn("[2257]=true,", dungeon_areas)
 
 
 if __name__ == "__main__":

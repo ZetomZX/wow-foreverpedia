@@ -2247,6 +2247,12 @@ function UI:SetTab(tab)
 end
 
 function UI:Render()
+    if self.section == "professions" then
+        local catalog = ns.ProfessionCatalog
+        catalog:RefreshData()
+        catalog:RenderAll(true)
+        return
+    end
     if not self.frame or not self.currentItemID then
         return
     end

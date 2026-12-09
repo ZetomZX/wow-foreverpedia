@@ -8,6 +8,8 @@ local CreateFrame = ns.CreateDetachedFrame or CreateFrame
 local focused = false
 local bindingsInstalled = false
 local currentControl
+local skillEdit
+local SKILL_EDIT_STEPS = { up = 1, down = -1, right = 10, left = -10 }
 local viewWasDown = false
 local fallbackDown = {}
 local heldNavigation = {}
@@ -125,12 +127,21 @@ local function ensureVisible(control)
     end
 end
 
+local function stopSkillEdit(cancel)
+    if not skillEdit then return end
+    local edit = skillEdit
+    skillEdit = nil
+    edit.control:SetTextColor(1, 1, 1)
+    if cancel then edit.control:SetText(edit.original) end
+end
+
 local function setSelected(control)
     if not focused then return end
     if currentControl == control and enabled(control) then
         ensureVisible(control)
         return
     end
+    stopSkillEdit()
     if currentControl then callScript(currentControl, "OnLeave") end
     currentControl = control
     local ring = Gamepad.focusRing
@@ -233,6 +244,16 @@ end
 
 function Gamepad:Move(direction)
     if not focused then return end
+    if skillEdit and currentControl == skillEdit.control then
+        local control = skillEdit.control
+        local current = tonumber(control:GetText())
+        local step = SKILL_EDIT_STEPS[direction]
+        if step then
+            local value = current and current + step or (step > 0 and step - 1 or -1)
+            control:SetText(value >= 0 and tostring(math.min(value, 9999)) or "")
+        end
+        return
+    end
     local catalogActive = ns.UI.section == "professions"
     -- Keep manual scrolling beyond the last detail button between D-pad presses.
     if not (catalogActive and currentControl and currentControl.fpGamepadZone == "details"
@@ -247,7 +268,9 @@ function Gamepad:Move(direction)
         if vertical and currentControl.fpCatalogIndex then
             local target = ns.ProfessionCatalog:MoveListFocus(zone, currentControl.fpCatalogIndex, delta)
             if target then setSelected(target)
-            elseif zone == "professions" and delta < 0 then setSelected(firstInZone("filters")) end
+            elseif zone == "professions" and delta < 0 then setSelected(firstInZone("filters"))
+            elseif zone == "list" and delta < 0 then setSelected(ns.ProfessionCatalog.actualSourceButton)
+            end
             return
         end
         if not vertical and (zone == "list" or zone == "details" or zone == "professions"
@@ -301,6 +324,15 @@ end
 
 function Gamepad:Activate()
     if not (focused and currentControl) then return end
+    if currentControl.fpCatalogSkillInput then
+        if skillEdit then
+            stopSkillEdit()
+        else
+            skillEdit = { control = currentControl, original = currentControl:GetText() }
+            currentControl:SetTextColor(1, 0.78, 0.32)
+        end
+        return
+    end
     if currentControl == ns.UI.frame.searchBox
             or ns.ProfessionCatalog and currentControl == ns.ProfessionCatalog.searchBox then
         currentControl:SetFocus()
@@ -316,6 +348,10 @@ end
 
 function Gamepad:Back()
     if not focused then return end
+    if skillEdit then
+        stopSkillEdit(true)
+        return
+    end
     local tree = ns.CraftTree and ns.CraftTree.frame
     if shown(tree) then
         if ns.CraftTree.history and #ns.CraftTree.history > 0 then
@@ -337,6 +373,15 @@ function Gamepad:Back()
     if catalogSearch and catalogSearch:HasFocus() then
         catalogSearch:ClearFocus()
         return
+    end
+    if ns.UI.section == "professions" then
+        for _, box in ipairs({ ns.ProfessionCatalog.minSkillBox,
+                ns.ProfessionCatalog.maxSkillBox }) do
+            if box and box.HasFocus and box:HasFocus() then
+                box:ClearFocus()
+                return
+            end
+        end
     end
     if frame.searchBox and frame.searchBox.HasFocus and frame.searchBox:HasFocus()
             or shown(frame.searchSuggestions) then
@@ -859,6 +904,7 @@ end
 function Gamepad:ReleaseWindowFocus()
     clearBindings()
     focused = false
+    stopSkillEdit()
     if currentControl then callScript(currentControl, "OnLeave") end
     currentControl = nil
     heldNavigation = {}

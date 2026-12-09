@@ -17,6 +17,7 @@ QUESTIEDB_VERSION = "1.1.6"
 QUESTIEDB_FILENAME = f"QuestieDB-{QUESTIEDB_VERSION}-Forever.zip"
 TOC_ENTRY = "QuestieDB/QuestieDB_Forever.toc"
 DROP_ENTRY = "QuestieDB/support/Forever/DropTables/classicItemDrops.lua"
+AREA_MAP_ENTRY = "QuestieDB/support/Forever/Zones/areaIdToUiMapId.lua"
 
 
 class CborDecodeError(ValueError):
@@ -285,7 +286,10 @@ def encode_sparse_row(values: list) -> str:
     return "{" + ",".join(parts) + "}"
 
 
-def build_lua(store: MetadataStore, source_hash: str, drop_npcs: set[int] | None = None) -> str:
+def build_lua(
+    store: MetadataStore, source_hash: str, drop_npcs: set[int],
+    area_to_map: dict[int, int], dungeon_areas: set[int],
+) -> str:
     item_ids = entity_ids(store, "Item")
     quest_ids = entity_ids(store, "Quest")
     objective_quests = quest_item_relations(store, quest_ids)
@@ -320,6 +324,15 @@ def build_lua(store: MetadataStore, source_hash: str, drop_npcs: set[int] | None
         lines.extend(["    },", f"    {key} = {{"])
         for entity_id, row in sorted(entities[entity].items()):
             lines.append(f"        [{entity_id}]={encode_sparse_row(row)},")
+    lines.extend(["    },", "    -- Native Forever mappings for referenced NPC zones.",
+                  "    areaToUiMapID = {"])
+    npc_zones = {row[4] for row in entities["Npc"].values()}
+    for area_id in sorted(npc_zones & area_to_map.keys()):
+        lines.append(f"        [{area_id}]={area_to_map[area_id]},")
+    lines.extend(["    },", "    -- Areas explicitly identified as dungeons by QuestieDB.",
+                  "    dungeonAreas = {"])
+    for area_id in sorted(dungeon_areas):
+        lines.append(f"        [{area_id}]=true,")
     lines.extend(["    },", "}", ""])
     return "\n".join(lines)
 
@@ -328,13 +341,33 @@ def generate(archive_path: Path, output_path: Path) -> None:
     with zipfile.ZipFile(archive_path) as archive:
         toc = archive.read(TOC_ENTRY).decode("utf-8")
         drop_source = archive.read(DROP_ENTRY).decode("utf-8")
+        map_source = archive.read(AREA_MAP_ENTRY).decode("utf-8")
+    # Display overrides include legacy aliases and are not native map evidence.
+    mapping = re.search(
+        r"ZoneDB\.private\.areaIdToUiMapId\s*=\s*\[\[return \{(.*?)\}\]\]",
+        map_source, re.DOTALL,
+    )
+    if not mapping:
+        raise ValueError("QuestieDB native Forever AreaID mapping is missing")
+    area_to_map = {
+        int(area): int(map_id) for area, map_id in
+        re.findall(r"^\s*\[(\d+)\]\s*=\s*([1-9]\d*)\s*,", mapping[1], re.MULTILINE)
+    }
+    dungeon_areas = {
+        int(area) for area in re.findall(
+            r"^\s*\[(\d+)\]\s*=\s*\d+,\s*-- Referenced (?:dungeon area|synthetic dungeon alias)\s*$",
+            map_source[:mapping.start()], re.MULTILINE,
+        )
+    }
+    if not dungeon_areas:
+        raise ValueError("QuestieDB dungeon area annotations are missing")
     drop_npcs = {
         int(match.group(1))
         for match in re.finditer(r"^\s*\[(\d+)\]\s*=\s*[0-9.]+,", drop_source, re.MULTILINE)
     }
     source_hash = hashlib.sha256(archive_path.read_bytes()).hexdigest()
     output_path.write_text(
-        build_lua(MetadataStore(toc), source_hash, drop_npcs),
+        build_lua(MetadataStore(toc), source_hash, drop_npcs, area_to_map, dungeon_areas),
         encoding="utf-8", newline="\n"
     )
 

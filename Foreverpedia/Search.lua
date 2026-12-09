@@ -13,7 +13,8 @@ local CYRILLIC_LOWER = {
 }
 
 function Search:Normalize(value)
-    local result = string.lower(tostring(value or ""))
+    -- The host locale can lowercase individual high bytes of UTF-8.
+    local result = tostring(value or ""):gsub("[A-Z]", string.lower)
     for upper, lower in pairs(CYRILLIC_LOWER) do
         result = result:gsub(upper, lower)
     end

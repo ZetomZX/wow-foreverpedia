@@ -149,6 +149,23 @@ so the catalog displays one only when the client's recipe data confirms it.
 Profession ownership is read from the character's profession slots and never
 used to infer which recipes the character has learned.
 
+The catalog also reads the current character's reported profession rank. It
+uses that value only to compare a known recipe requirement after the learned
+status API has independently confirmed that the recipe is unlearned. Meeting
+the numeric rank is not treated as evidence that the recipe can be bought or
+that any other condition has been met.
+
+Recipe-item source filters use the same provider relations as recipe details.
+An observed trainer or a confirmed vendor, creature, object, container, quest,
+or fishing relation qualifies as a known source. Historical trainer leads and
+teaching-item links remain visible in the details. Creature drops use QuestieDB Forever's explicit
+dungeon-area annotations or the base AreaID-to-UiMapID table combined with
+the client's map type. The snapshot imports these two optional lookup tables
+from the pinned `support/Forever/Zones/areaIdToUiMapId.lua`; legacy display map
+overrides are excluded. Unresolved location types leave the drop unclassified.
+The transient `dropContexts` annotation is never saved. Older data packages can
+still supply drop relations even when the lookup tables are absent.
+
 Profession-window observations store their client build, output item and
 quantity, profession, and reagent list. They override the same recipe from the
 older static snapshot and add recipes absent from that snapshot. The runtime

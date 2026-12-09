@@ -29,6 +29,7 @@ ns.DataProvider = Provider
 -- QuestieDB is optional. These locals are bound either to its full API or to
 -- compact read-only facades over Foreverpedia_Data during Initialize().
 local ItemDB, NpcDB, QuestDB, ObjectDB
+local areaToUiMapID
 
 local EMPTY_ITEM = {
     sources = {},
@@ -146,6 +147,73 @@ local function entityLocations(database, entityID)
         return left.areaID < right.areaID
     end)
     return result
+end
+
+local function loadAreaMap()
+    if areaToUiMapID ~= nil then return areaToUiMapID or nil end
+    areaToUiMapID = false
+    local support = Provider.questieAvailable and LibQuestieDB and LibQuestieDB.Support
+    if not (support and type(support.Get) == "function") then return nil end
+    local ok, zones = pcall(support.Get, "ZoneDB")
+    local encoded = ok and zones and zones.private and zones.private.areaIdToUiMapId
+    if type(encoded) == "string" and type(loadstring) == "function" then
+        local chunk = loadstring(encoded)
+        local decoded, mapping = pcall(chunk or error)
+        if decoded and type(mapping) == "table" then areaToUiMapID = mapping end
+    elseif type(encoded) == "table" then
+        areaToUiMapID = encoded
+    end
+    return areaToUiMapID or nil
+end
+
+local function confirmedMapInfo(location)
+    if not (location and C_Map and type(C_Map.GetMapInfo) == "function") then
+        return nil
+    end
+    local mapID = location.mapID
+    if not mapID and location.areaID then
+        local mapping = loadAreaMap()
+        local fallback = ns.QuestieSnapshot and ns.QuestieSnapshot.areaToUiMapID
+        mapID = mapping and mapping[location.areaID] or fallback and fallback[location.areaID]
+    end
+    if not mapID or mapID == 0 then return nil end
+    return C_Map.GetMapInfo(mapID)
+end
+
+local function dropContextForLocation(location)
+    local dungeonAreas = ns.QuestieSnapshot and ns.QuestieSnapshot.dungeonAreas
+    if dungeonAreas and dungeonAreas[location.areaID] then return "drop_dungeon" end
+    local info = confirmedMapInfo(location)
+    local zoneType = Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3
+    local dungeonType = Enum and Enum.UIMapType and Enum.UIMapType.Dungeon or 4
+    local seen = {}
+    local microType = Enum and Enum.UIMapType and Enum.UIMapType.Micro or 5
+    while info and info.mapType == microType
+            and info.parentMapID and info.parentMapID > 0
+            and not seen[info.parentMapID] do
+        seen[info.parentMapID] = true
+        info = C_Map.GetMapInfo(info.parentMapID)
+    end
+    if not info then return nil end
+    if info.mapType == dungeonType then return "drop_dungeon" end
+    if info.mapType == zoneType then return "drop_world" end
+    return nil
+end
+
+local function annotateDropContexts(source)
+    if not (source and source.kind == "recipe_drop") then return source end
+    local contexts = {}
+    local locations = source.locations or {}
+    for _, location in ipairs(locations) do
+        local context = dropContextForLocation(location)
+        if context then contexts[context] = true end
+    end
+    if #locations == 0 and source.areaID then
+        local context = dropContextForLocation({ areaID = source.areaID, zone = source.zone })
+        if context then contexts[context] = true end
+    end
+    source.dropContexts = next(contexts) and contexts or nil
+    return source
 end
 
 local function gatheringSourceRows(itemID)
@@ -587,6 +655,7 @@ local function recipeLearningSources(recipeID)
     local function add(source, identity)
         identity = identity or Util.Key(source.kind, source.npcID, source.entityID, source.name)
         if not seen[identity] then
+            annotateDropContexts(source)
             result[#result + 1] = source
             seen[identity] = true
         end
@@ -634,12 +703,16 @@ local function recipeLearningSources(recipeID)
                 vendorStack = (observedPrice and observedPrice.stack) or vendorStack },
                 "vendor:" .. npcID .. ":" .. recipeItemID)
         end
-        for _, npcID in ipairs(ItemDB.npcDrops(recipeItemID) or {}) do
+        local drops, seenDropNpcs = {}, {}
+        addDropTableSources(drops, ns.SourceData and ns.SourceData.drops
+            and ns.SourceData.drops[recipeItemID], "QuestieDB", seenDropNpcs)
+        addNpcSources(drops, ItemDB.npcDrops(recipeItemID), "drop", nil, "QuestieDB", seenDropNpcs)
+        for _, drop in ipairs(drops) do
             found = true
-            add({ kind = "recipe_drop", name = npcName(npcID) or fallbackName("NPC", npcID),
-                zone = npcZone(npcID), npcID = npcID, recipeItemID = recipeItemID,
-                recipeItemName = recipeItemName, locations = entityLocations(NpcDB, npcID) },
-                "drop:" .. npcID .. ":" .. recipeItemID)
+            drop.kind = "recipe_drop"
+            drop.areaID = NpcDB.zoneID(drop.npcID)
+            drop.recipeItemID, drop.recipeItemName = recipeItemID, recipeItemName
+            add(drop, "drop:" .. drop.npcID .. ":" .. recipeItemID)
         end
         for _, objectID in ipairs(ItemDB.objectDrops(recipeItemID) or {}) do
             found = true
@@ -649,6 +722,12 @@ local function recipeLearningSources(recipeID)
                 recipeItemID = recipeItemID, recipeItemName = recipeItemName,
                 locations = entityLocations(ObjectDB, objectID) },
                 "object:" .. objectID .. ":" .. recipeItemID)
+        end
+        for _, containerID in ipairs(ItemDB.itemDrops(recipeItemID) or {}) do
+            found = true
+            add({ kind = "recipe_container", name = itemName(containerID),
+                entityID = containerID, recipeItemID = recipeItemID, recipeItemName = recipeItemName },
+                "container:" .. containerID .. ":" .. recipeItemID)
         end
         for _, questID in ipairs(ItemDB.questRewards(recipeItemID) or {}) do
             found = true
@@ -665,23 +744,28 @@ local function recipeLearningSources(recipeID)
                 vendor = "recipe_vendor",
                 drop = "recipe_drop",
                 object = "recipe_object",
+                quest_reward = "recipe_quest",
+                fishing = "recipe_fishing",
             })[observedSource.kind]
             if observedKind then
                 found = true
-                local npcID, objectID = observedSource.npcID, observedSource.entityID
+                local npcID, objectID, questID = observedSource.npcID,
+                    observedSource.entityID, observedSource.questID
                 local observedPrice = npcID
                     and ns.Storage:GetVendorPrice(recipeItemID, npcID)
-                local identity = observedKind == "recipe_vendor"
-                    and ("vendor:" .. tostring(npcID) .. ":" .. recipeItemID)
-                    or observedKind == "recipe_drop"
-                        and ("drop:" .. tostring(npcID) .. ":" .. recipeItemID)
-                    or ("object:" .. tostring(objectID) .. ":" .. recipeItemID)
+                local identity = Util.Key(observedSource.kind, npcID, objectID, questID, recipeItemID)
+                if npcID or objectID or questID then
+                    local identityKind = observedKind == "recipe_quest" and "quest" or observedSource.kind
+                    identity = identityKind .. ":" .. (npcID or objectID or questID) .. ":" .. recipeItemID
+                end
                 add({
                     kind = observedKind,
                     name = observedSource.name,
                     zone = observedSource.zone,
+                    areaID = npcID and NpcDB.zoneID(npcID) or nil,
                     npcID = npcID,
                     entityID = objectID,
+                    questID = questID,
                     recipeItemID = recipeItemID,
                     recipeItemName = recipeItemName,
                     locations = npcID and entityLocations(NpcDB, npcID)
@@ -964,23 +1048,24 @@ function Provider:GetCraftRecipesForOutput(itemID)
 end
 
 function Provider:DetectPlayerProfessions()
-    local owned = {}
+    local owned, skillRanks = {}, {}
     if type(GetProfessions) ~= "function" or type(GetProfessionInfo) ~= "function" then
-        return owned
+        return owned, skillRanks
     end
     local ok, primary, secondary, archaeology, fishing, cooking, firstAid =
         pcall(GetProfessions)
-    if not ok then return owned end
+    if not ok then return owned, skillRanks end
     local professions = ns.RecipeData and ns.RecipeData.professions or {}
     local slots = { primary, secondary, archaeology, fishing, cooking, firstAid }
     for slot = 1, 6 do
         local professionIndex = slots[slot]
         if professionIndex then
-            local infoOK, name, _, _, _, _, _, skillLine =
+            local infoOK, name, _, skillRank, _, _, _, skillLine =
                 pcall(GetProfessionInfo, professionIndex)
             if infoOK then
                 if skillLine and professions[skillLine] then
                     owned[skillLine] = true
+                    skillRanks[skillLine] = tonumber(skillRank)
                 elseif name then
                     for professionID, professionName in pairs(professions) do
                         if professionName == name or ns.GetProfessionName(professionID) == name then
@@ -991,12 +1076,12 @@ function Provider:DetectPlayerProfessions()
             end
         end
     end
-    return owned
+    return owned, skillRanks
 end
 
 function Provider:GetProfessionCatalog()
     local data = ns.RecipeData or {}
-    local owned = self:DetectPlayerProfessions()
+    local owned, skillRanks = self:DetectPlayerProfessions()
     local professionsByID = {}
     local function professionFor(professionID)
         if not professionsByID[professionID] then
@@ -1005,6 +1090,7 @@ function Provider:GetProfessionCatalog()
                 name = professionID == 0 and L("unknown_profession") or ns.GetProfessionName(professionID),
                 icon = data.professionIcons and data.professionIcons[professionID],
                 owned = owned[professionID] == true,
+                skillRank = skillRanks[professionID],
                 recipes = {},
             }
         end
@@ -1103,6 +1189,21 @@ end
 function Provider:GetCatalogRecipeLearningSources(recipeID)
     if not ns.RecipeData then return {} end
     return recipeLearningSources(recipeID)
+end
+
+function Provider:SummarizeCatalogRecipeSources(sources)
+    local facts = {}
+    for _, source in ipairs(sources) do
+        if source.kind ~= "recipe_unknown" and not source.historical then facts.known = true end
+        if source.kind == "recipe_vendor" then facts.recipe_vendor = true end
+        if source.kind == "recipe_quest" then facts.recipe_quest = true end
+        if source.kind == "recipe_drop" then
+            local contexts = source.dropContexts or {}
+            facts.drop_world = facts.drop_world or contexts.drop_world
+            facts.drop_dungeon = facts.drop_dungeon or contexts.drop_dungeon
+        end
+    end
+    return facts
 end
 
 function Provider:GetCatalogRecipeOutputQuantity(recipe)

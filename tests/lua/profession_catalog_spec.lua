@@ -52,13 +52,15 @@ local function load(module)
     assert(loadfile(root .. "/Foreverpedia/" .. module .. ".lua"))("Foreverpedia", namespace)
 end
 for _, module in ipairs({ "Config", "Util", "Localization", "Theme", "Search" }) do load(module) end
+load("Provider")
+local realProvider = namespace.DataProvider
 namespace.Settings = { CreateMinimapCheckButton = function() return CreateFrame() end }
 local recipes = {}
 for index = 1, 25 do
     recipes[index] = {
         recipeID = 200 + index, name = "Make cloth " .. index, outputItemID = 500 + index,
         outputName = "Ёлочное полотно " .. index, ingredients = { { itemID = 100, quantity = 2 } },
-        professionName = "Tailoring", requiredSkillRank = index,
+        professionName = "Tailoring", requiredProfessionID = 197, requiredSkillRank = index,
         acquisitionTypes = index == 14 and { trainer = true, recipe_item = true } or {},
     }
 end
@@ -72,17 +74,36 @@ local recipeStatuses = {
     [203] = "unknown",
 }
 local learningSources = {
+    [201] = {
+        { kind = "trainer", name = "Trainer Only" },
+    },
+    [202] = {
+        { kind = "recipe_unknown", name = "Pattern only", recipeItemID = 902 },
+    },
+    [203] = {
+        { kind = "recipe_vendor", name = "Vendor Mixed", recipeItemID = 903 },
+        { kind = "recipe_drop", name = "World Mob", recipeItemID = 903,
+            dropContexts = { drop_world = true } },
+        { kind = "recipe_drop", name = "Dungeon Mob", recipeItemID = 903,
+            dropContexts = { drop_dungeon = true } },
+        { kind = "recipe_quest", name = "Quest Mixed", recipeItemID = 903 },
+    },
+    [204] = {
+        { kind = "recipe_drop", name = "Unclassified Mob", recipeItemID = 904 },
+    },
     [214] = {
         { kind = "trainer", name = "Trainer One", zone = "Trainer Zone" },
         { kind = "recipe_vendor", name = "Vendor One", zone = "Vendor Zone",
             recipeItemID = 914, recipeItemName = "Pattern 914" },
         { kind = "recipe_drop", name = "Mob Alpha", chance = "10%", provenance = "Fixture DB",
-            recipeItemID = 914, recipeItemName = "Pattern 914", locations = {
+            recipeItemID = 914, recipeItemName = "Pattern 914",
+            dropContexts = { drop_world = true }, locations = {
                 { areaID = 12, zone = "Zone B", x = 20, y = 30 },
                 { areaID = 11, zone = "Zone A", x = 40, y = 50 },
             } },
         { kind = "recipe_drop", name = "Mob Beta", historical = true,
-            recipeItemID = 914, recipeItemName = "Pattern 914", locations = {
+            recipeItemID = 914, recipeItemName = "Pattern 914",
+            dropContexts = { drop_dungeon = true }, locations = {
                 { areaID = 11, zone = "Zone A", x = 60, y = 70 },
             } },
         { kind = "recipe_drop", name = "Mob Unknown",
@@ -90,10 +111,12 @@ local learningSources = {
     },
 }
 namespace.DataProvider = {
+    SummarizeCatalogRecipeSources = realProvider.SummarizeCatalogRecipeSources,
     GetProfessionCatalog = function()
         return {
             { professionID = 171, name = "Alchemy", recipes = {} },
-            { professionID = 197, name = "Tailoring", owned = true, recipes = recipes },
+            { professionID = 197, name = "Tailoring", owned = true,
+                skillRank = 20, recipes = recipes },
         }
     end,
     GetCatalogRecipeLearningSources = function(_, recipeID)
@@ -107,6 +130,13 @@ namespace.DataProvider = {
     Get = function() return { sources = {}, uses = {} } end,
     GetManifest = function() return { dataset = "fixture" } end,
 }
+if realProvider.ObserveRecipeLearnedStatus then
+    realProvider:ObserveRecipeLearnedStatus(201, true)
+    realProvider:ObserveRecipeLearnedStatus(202, false)
+    namespace.DataProvider.GetRecipeLearnedStatus = function(_, recipeID)
+        return realProvider:GetRecipeLearnedStatus(recipeID)
+    end
+end
 namespace.Gamepad = { IsLayoutActive = function() return true end }
 load("ProfessionCatalog")
 load("UI")
@@ -152,6 +182,62 @@ assert(#catalog:GetFilteredRecipes({ recipes = filterRecipes }) == 3,
 namespace.DataProvider.GetRecipeLearnedStatus = statusMethod
 catalog.hideLearned, catalog.hideUnlearned, catalog.acquisitionFilter = false, false, "all"
 
+local sourceFilterRecipes = {
+    filterRecipes[1], filterRecipes[2], filterRecipes[3],
+    { recipeID = 204, name = "Four", acquisitionTypes = { recipe_item = true } },
+}
+catalog.hideUnknownSource, catalog.actualSourceFilter = true, "all"
+filtered = catalog:GetFilteredRecipes({ recipes = sourceFilterRecipes })
+local knownIDs = {}
+for _, recipe in ipairs(filtered) do knownIDs[recipe.recipeID] = true end
+assert(#filtered == 3 and knownIDs[201] and knownIDs[203] and knownIDs[204],
+    "trainer and classified or unclassified concrete item sources are known; item links alone are not")
+for _, sourceFilter in ipairs({ "drop_world", "drop_dungeon", "recipe_vendor", "recipe_quest" }) do
+    catalog.actualSourceFilter = sourceFilter
+    filtered = catalog:GetFilteredRecipes({ recipes = sourceFilterRecipes })
+    assert(#filtered == 1 and filtered[1].recipeID == 203,
+        "a mixed-source recipe must match " .. sourceFilter)
+end
+catalog.actualSourceFilter = "drop_world"
+assert(#catalog:GetFilteredRecipes({ recipes = { sourceFilterRecipes[4] } }) == 0,
+    "an unclassified drop remains known but must not be guessed as open-world")
+catalog.actualSourceFilter = "drop_dungeon"
+assert(#catalog:GetFilteredRecipes({ recipes = { sourceFilterRecipes[4] } }) == 0,
+    "an unclassified drop remains known but must not be guessed as dungeon")
+catalog.hideUnknownSource, catalog.actualSourceFilter = false, "all"
+
+catalog.minSkillText, catalog.maxSkillText = "10", "20"
+assert(catalog:ValidateSkillRange())
+local ranged = catalog:GetFilteredRecipes({ recipes = {
+    { recipeID = 301, name = "Below", requiredSkillRank = 9 },
+    { recipeID = 302, name = "Minimum", requiredSkillRank = 10 },
+    { recipeID = 303, name = "Maximum", requiredSkillRank = 20 },
+    { recipeID = 304, name = "Above", requiredSkillRank = 21 },
+    { recipeID = 305, name = "Unknown" },
+} })
+assert(#ranged == 2 and ranged[1].recipeID == 302 and ranged[2].recipeID == 303,
+    "skill bounds are inclusive and exclude unknown requirements")
+catalog.minSkillText, catalog.maxSkillText = "21", "20"
+assert(not catalog:ValidateSkillRange()
+    and catalog.skillRangeErrorKey == "catalog_skill_range_order_error")
+assert(#catalog:GetFilteredRecipes({ recipes = { { recipeID = 306, name = "Invalid", requiredSkillRank = 20 } } }) == 0,
+    "an invalid range should be visible as an error instead of silently swapping bounds")
+catalog.minSkillText, catalog.maxSkillText = "", ""
+assert(catalog:ValidateSkillRange())
+
+catalog.professionsByID = { [197] = { name = "Tailoring", skillRank = 2 } }
+assert(catalog:GetRecipeFrameState(recipes[1]) == "learned")
+assert(catalog:GetRecipeFrameState(recipes[2]) == "skill_ready")
+assert(catalog:GetRecipeFrameState(recipes[3]) == nil,
+    "unknown learned status must not receive the sufficient-skill frame")
+assert(catalog:GetRecipeFrameState({ recipeID = 202, requiredProfessionID = 171, requiredSkillRank = 1 }) == nil)
+assert(catalog:GetRecipeFrameState({ recipeID = 202, requiredProfessionID = 197, requiredSkillRank = 3 }) == nil)
+assert(catalog:GetRecipeFrameState({ recipeID = 202, requiredProfessionID = 197 }) == nil)
+catalog.professionsByID[197].skillRank = nil
+assert(catalog:GetRecipeFrameState(recipes[2]) == nil,
+    "unknown current profession skill must not receive the sufficient-skill frame")
+catalog.professionsByID = nil
+
 local otherSources, dropGroups = catalog:GroupRecipeItemSources(learningSources[214])
 assert(#otherSources == 2, "trainer/vendor rows remain outside creature-drop zones")
 assert(#dropGroups == 3 and dropGroups[1].zone == "Zone A"
@@ -168,8 +254,46 @@ ui.expandedGroups.example = true
 catalog.sectionButtons.professions:Click()
 assert(ui.section == "professions" and not ui.frame.searchBox:IsShown())
 assert(catalog.filter == "all" and #catalog.visibleProfessions == 2 and #catalog.visibleRecipes == 0)
+catalog.recipePanel:SetHeight(465)
+catalog:Layout()
 catalog.mineButton:Click()
 assert(#catalog.visibleProfessions == 1 and #catalog.visibleRecipes == 25)
+assert(catalog.recipeRows[1].statusState == "learned"
+    and catalog.recipeRows[1].statusBorder:IsShown(),
+    "confirmed learned recipes receive the learned inner frame")
+assert(catalog.recipeRows[2].statusState == "skill_ready"
+    and catalog.recipeRows[2].statusBorder:IsShown(),
+    "confirmed unlearned recipes receive the second frame only when character skill is sufficient")
+assert(catalog.recipeRows[3].statusState == nil
+    and not catalog.recipeRows[3].statusBorder:IsShown(),
+    "unknown learned status receives no status frame")
+catalog.minSkillBox.GetCenter = function() return 100, -35 end
+pad:FocusPane("list")
+pad:FocusPane("filters")
+assert(pad:GetFocusedControl() == catalog.minSkillBox)
+pad:Activate()
+pad:Move("right")
+assert(catalog.minSkillBox:GetText() == "9", "gamepad edits the numeric field without a keyboard")
+pad:Back()
+assert(catalog.minSkillBox:GetText() == "", "gamepad Back restores the original bound")
+pad:Activate()
+pad:Move("up")
+pad:Activate()
+assert(catalog.minSkillBox:GetText() == "0", "gamepad A confirms the new bound")
+catalog.minSkillBox:SetText("10")
+assert(catalog.minimumSkill == 10 and catalog.skillRangeValid)
+catalog.maxSkillBox:SetText("9")
+assert(catalog.skillRangeError:IsShown()
+    and catalog.skillRangeError:GetText() == "Min. cannot be greater than Max."
+    and catalog.minSkillBox:GetText() == "10" and catalog.maxSkillBox:GetText() == "9")
+catalog.maxSkillBox:SetText("")
+catalog.minSkillBox:SetText("")
+catalog.hideUnknownSourceButton:Click()
+assert(catalog.hideUnknownSource, "the known-source toggle is mouse operable")
+catalog.hideUnknownSourceButton:Click()
+catalog.actualSourceButton:Click()
+assert(catalog.actualSourceFilter == "drop_world", "actual-source buttons are mouse operable")
+catalog:SetActualSourceFilter("all")
 catalog.searchBox:SetText("ЕЛОЧНОЕ")
 assert(#catalog.visibleRecipes == 24, "Russian result search normalizes case and Ё")
 catalog.searchBox:SetText("absent")
@@ -246,9 +370,21 @@ assert(catalog.selectedRecipeID == 214 and catalog.sourceZoneExpanded[expandedKe
     "filter changes preserve selection, expansion, and scroll when still eligible")
 catalog:SetAcquisitionFilter("all")
 
+catalog.hideUnknownSourceButton:Click()
+catalog:SetActualSourceFilter("recipe_vendor")
+catalog.minSkillBox:SetText("14")
+catalog.maxSkillBox:SetText("14")
+assert(catalog.selectedRecipeID == 214, "combined source and skill filters retain the matching recipe")
 catalog.detailContent.buttons[2]:Click()
 assert(ui.currentItemID == 100)
 ui:GoBack()
+assert(catalog.hideUnknownSource and catalog.actualSourceFilter == "recipe_vendor"
+    and catalog.minSkillText == "14" and catalog.maxSkillText == "14",
+    "returning from an item card preserves independent source and skill filters")
+catalog.hideUnknownSourceButton:Click()
+catalog:SetActualSourceFilter("all")
+catalog.minSkillBox:SetText("")
+catalog.maxSkillBox:SetText("")
 ui:SetSection("items")
 assert(ui.currentItemID == 7 and ui.frame.searchBox:GetText() == "previous item query")
 assert(ui.expandedGroups.example and ui.activeTab == "sources")
