@@ -30,6 +30,11 @@ and the project uses semantic version numbers for public releases.
   into a compact, gamepad-accessible menu while leaving skill bounds visible.
 - Simplified learned-status details and stopped showing unknown output
   quantities as `×?`; ingredient quantity markers remain unchanged.
+- Labeled the skill range above the recipe list.
+
+### Fixed
+
+- Replaced missing filter arrow and selection glyphs with built-in game textures.
 
 ## [0.9.6] - 2026-11-26
 

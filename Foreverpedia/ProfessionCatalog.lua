@@ -4,6 +4,8 @@ local L = ns.L
 local CreateFrame = ns.CreateDetachedFrame or CreateFrame
 local COLORS = ns.Theme.colors
 local setBackdrop = ns.Theme.SetBackdrop
+local FILTER_ARROW_UP = "Interface\\Buttons\\UI-ScrollBar-ScrollUpButton-Up"
+local FILTER_ARROW_DOWN = "Interface\\Buttons\\UI-ScrollBar-ScrollDownButton-Up"
 
 local Catalog = {
     filter = "all",
@@ -473,7 +475,7 @@ function Catalog:RenderFilters()
         or self.acquisitionFilter ~= "all" or self.actualSourceFilter ~= "all"
     update(self.filterButton, filtersActive)
     if self.filterArrow then
-        self.filterArrow:SetText(self:IsFilterMenuOpen() and "▲" or "▼")
+        self.filterArrow:SetTexture(self:IsFilterMenuOpen() and FILTER_ARROW_UP or FILTER_ARROW_DOWN)
     end
     self:RenderFilterMenu()
     if self.skillRangeError then
@@ -497,17 +499,14 @@ function Catalog:RenderFilterMenu()
         elseif button.filterKind == "actual_source" then
             selected = self.actualSourceFilter == button.filterValue
         end
-        button.marker:SetText(selected
-            and (button.filterKind == "toggle" and "✓" or "●")
-            or (button.filterKind == "toggle" and "□" or "○"))
-        button.marker:SetTextColor(unpack(selected and COLORS.gold or COLORS.muted))
+        button.selectionMark:SetShown(selected)
         button.label:SetTextColor(unpack(selected and COLORS.normal or COLORS.muted))
     end
 end
 
 function Catalog:CloseFilterMenu()
     if self.filterMenu then self.filterMenu:Hide() end
-    if self.filterArrow then self.filterArrow:SetText("▼") end
+    if self.filterArrow then self.filterArrow:SetTexture(FILTER_ARROW_DOWN) end
 end
 
 function Catalog:PositionFilterMenu()
@@ -1257,26 +1256,29 @@ function Catalog:Attach(parent)
     self.listHint:SetPoint("TOPRIGHT", -12, -12)
     self.listHint:Hide()
 
+    local skillLabel = recipes:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    skillLabel:SetPoint("LEFT", recipes, "TOPLEFT", 8, -44)
+    skillLabel:SetText(L("catalog_skill"))
     local minimumLabel = recipes:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    minimumLabel:SetPoint("TOPLEFT", 10, -37)
+    minimumLabel:SetPoint("LEFT", skillLabel, "RIGHT", 8, 0)
     minimumLabel:SetText(L("catalog_skill_min"))
     local minimumBox = CreateFrame("EditBox", nil, recipes, "InputBoxTemplate")
-    minimumBox:SetSize(50, 24)
+    minimumBox:SetSize(44, 24)
     minimumBox:SetPoint("LEFT", minimumLabel, "RIGHT", 4, 0)
     minimumBox:SetAutoFocus(false)
     minimumBox:SetMaxLetters(4)
     if minimumBox.SetNumeric then minimumBox:SetNumeric(true) end
-    minimumBox:SetTextInsets(7, 7, 0, 0)
+    minimumBox:SetTextInsets(5, 5, 0, 0)
     local maximumLabel = recipes:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    maximumLabel:SetPoint("LEFT", minimumBox, "RIGHT", 8, 0)
+    maximumLabel:SetPoint("LEFT", minimumBox, "RIGHT", 7, 0)
     maximumLabel:SetText(L("catalog_skill_max"))
     local maximumBox = CreateFrame("EditBox", nil, recipes, "InputBoxTemplate")
-    maximumBox:SetSize(50, 24)
+    maximumBox:SetSize(44, 24)
     maximumBox:SetPoint("LEFT", maximumLabel, "RIGHT", 4, 0)
     maximumBox:SetAutoFocus(false)
     maximumBox:SetMaxLetters(4)
     if maximumBox.SetNumeric then maximumBox:SetNumeric(true) end
-    maximumBox:SetTextInsets(7, 7, 0, 0)
+    maximumBox:SetTextInsets(5, 5, 0, 0)
     local function configureSkillBox(box, kind, other)
         box:SetScript("OnTextChanged", function(self)
             if not Catalog.suppressSkillRange then
@@ -1315,9 +1317,11 @@ function Catalog:Attach(parent)
     filterButton.label = filterButton:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     filterButton.label:SetPoint("LEFT", 9, 0)
     filterButton.label:SetText(L("catalog_filters"))
-    local filterArrow = filterButton:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    filterArrow:SetPoint("RIGHT", -8, 0)
-    filterArrow:SetText("▼")
+    local filterArrow = filterButton:CreateTexture(nil, "ARTWORK")
+    filterArrow:SetSize(16, 14)
+    filterArrow:SetPoint("RIGHT", -6, 0)
+    filterArrow:SetTexture(FILTER_ARROW_DOWN)
+    filterArrow:SetTexCoord(0.20, 0.80, 0.25, 0.75)
     filterButton:SetScript("OnClick", function() Catalog:ToggleFilterMenu() end)
     filterButton.fpGamepadActivate = function() Catalog:ToggleFilterMenu() end
     self.filterButton, self.filterArrow = filterButton, filterArrow
@@ -1351,15 +1355,27 @@ function Catalog:Attach(parent)
         local highlight = button:CreateTexture(nil, "HIGHLIGHT")
         highlight:SetAllPoints()
         highlight:SetColorTexture(1, 0.78, 0.25, 0.10)
-        local marker = button:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+        local marker = button:CreateTexture(nil, "ARTWORK")
         marker:SetPoint("LEFT", 7, 0)
-        marker:SetWidth(18)
+        marker:SetSize(18, 18)
+        local selectionMark = button:CreateTexture(nil, "OVERLAY")
+        selectionMark:SetAllPoints(marker)
+        if kind == "toggle" then
+            marker:SetTexture("Interface\\Buttons\\UI-CheckBox-Up")
+            selectionMark:SetTexture("Interface\\Buttons\\UI-CheckBox-Check")
+        else
+            marker:SetTexture("Interface\\Buttons\\UI-RadioButton")
+            selectionMark:SetTexture("Interface\\Buttons\\UI-RadioButton")
+            marker:SetTexCoord(0, 0.25, 0, 1)
+            selectionMark:SetTexCoord(0.25, 0.5, 0, 1)
+        end
+        selectionMark:Hide()
         local text = button:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         text:SetPoint("LEFT", marker, "RIGHT", 4, 0)
         text:SetPoint("RIGHT", -6, 0)
         text:SetJustifyH("LEFT")
         text:SetText(label)
-        button.marker, button.label = marker, text
+        button.selectionMark, button.label = selectionMark, text
         button.filterKind, button.filterValue = kind, value
         button.fpGamepadOrder = #filterMenu.buttons + 1
         local function activate()

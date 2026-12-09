@@ -12,6 +12,9 @@ local frameMethods = {
         if self.scripts.OnTextChanged then self.scripts.OnTextChanged(self) end
     end,
     GetText = function(self) return self.text or "" end,
+    SetPoint = function(self, ...) self.point = { ... } end,
+    SetTexture = function(self, texture) self.texture = texture end,
+    SetTexCoord = function(self, ...) self.texCoords = { ... } end,
     SetSize = function(self, width, height) self.width, self.height = width, height end,
     SetHeight = function(self, height) self.height = height end,
     SetWidth = function(self, width) self.width = width end,
@@ -256,6 +259,19 @@ ui.expandedGroups.example = true
 catalog.sectionButtons.professions:Click()
 assert(ui.section == "professions" and not ui.frame.searchBox:IsShown())
 assert(catalog.filter == "all" and #catalog.visibleProfessions == 2 and #catalog.visibleRecipes == 0)
+local minimumLabel = catalog.minSkillBox.point[2]
+local maximumLabel = catalog.maxSkillBox.point[2]
+local skillLabel = minimumLabel.point[2]
+assert(skillLabel:GetText() == "Skill" and minimumLabel:GetText() == "Min."
+    and maximumLabel:GetText() == "Max.", "the skill heading precedes both numeric fields")
+assert(maximumLabel.point[2] == catalog.minSkillBox
+    and skillLabel.point[5] == catalog.filterButton.point[3] - catalog.filterButton:GetHeight() / 2,
+    "the skill bounds and filter button share a compact row")
+local savedDB = ForeverpediaDB
+ForeverpediaDB = { language = "ruRU", languageMode = "manual" }
+assert(namespace.L("catalog_skill") == "Навык" and namespace.L("catalog_skill_min") == "Мин."
+    and namespace.L("catalog_skill_max") == "Макс." and namespace.L("catalog_filters") == "Фильтры")
+ForeverpediaDB = savedDB
 catalog.recipePanel:SetHeight(465)
 catalog:Layout()
 catalog.mineButton:Click()
@@ -299,8 +315,11 @@ assert(catalog.skillRangeError:IsShown()
     and catalog.minSkillBox:GetText() == "10" and catalog.maxSkillBox:GetText() == "9")
 catalog.maxSkillBox:SetText("")
 catalog.minSkillBox:SetText("")
+local arrowDown = "Interface\\Buttons\\UI-ScrollBar-ScrollDownButton-Up"
+local arrowUp = "Interface\\Buttons\\UI-ScrollBar-ScrollUpButton-Up"
+assert(catalog.filterArrow.texture == arrowDown)
 catalog.filterButton:Click()
-assert(catalog.filterMenu:IsShown() and catalog.filterArrow:GetText() == "▲")
+assert(catalog.filterMenu:IsShown() and catalog.filterArrow.texture == arrowUp)
 assert(catalog.filterMenu.clamped, "the popup is clamped to the visible screen")
 local menuAnchor
 local setMenuPoint = catalog.filterMenu.SetPoint
@@ -318,15 +337,34 @@ catalog:PositionFilterMenu()
 assert(menuAnchor == "TOPRIGHT:BOTTOMRIGHT",
     "the popup opens downward when enough space remains below")
 catalog.filterMenu.SetPoint = setMenuPoint
-menuOption("toggle", "hideUnknownSource"):Click()
-assert(catalog.hideUnknownSource, "the known-source toggle is mouse operable")
-assert(menuOption("toggle", "hideUnknownSource").marker:GetText() == "✓")
-menuOption("toggle", "hideUnknownSource"):Click()
-menuOption("actual_source", "drop_world"):Click()
-assert(catalog.actualSourceFilter == "drop_world", "actual-source menu options are mouse operable")
-assert(menuOption("actual_source", "drop_world").marker:GetText() == "●")
+local hideSource = menuOption("toggle", "hideUnknownSource")
+local hideLearned = menuOption("toggle", "hideLearned")
+assert(hideSource.selectionMark.texture == "Interface\\Buttons\\UI-CheckBox-Check"
+    and not hideSource.selectionMark:IsShown())
+hideSource:Click()
+hideLearned:Click()
+assert(catalog.hideUnknownSource and hideSource.selectionMark:IsShown()
+    and hideLearned.selectionMark:IsShown(), "mouse toggles show independent checkbox marks")
+hideSource:Click()
+assert(not hideSource.selectionMark:IsShown() and hideLearned.selectionMark:IsShown())
+hideLearned:Click()
+local actualAll = menuOption("actual_source", "all")
+local worldDrop = menuOption("actual_source", "drop_world")
+local acquisitionAll = menuOption("acquisition", "all")
+local trainer = menuOption("acquisition", "trainer")
+assert(worldDrop.selectionMark.texture == "Interface\\Buttons\\UI-RadioButton"
+    and worldDrop.selectionMark.texCoords[1] == 0.25
+    and actualAll.selectionMark:IsShown() and not worldDrop.selectionMark:IsShown())
+worldDrop:Click()
+trainer:Click()
+assert(catalog.actualSourceFilter == "drop_world" and catalog.acquisitionFilter == "trainer")
+assert(worldDrop.selectionMark:IsShown() and trainer.selectionMark:IsShown()
+    and not actualAll.selectionMark:IsShown() and not acquisitionAll.selectionMark:IsShown(),
+    "each radio group replaces its own selected mark")
+acquisitionAll:Click()
 catalog:SetActualSourceFilter("all")
 catalog:CloseFilterMenu()
+assert(catalog.filterArrow.texture == arrowDown)
 
 pad:FocusPane("filters")
 pad:Move("right")
@@ -347,9 +385,11 @@ for index = #catalog.filterMenu.buttons - 1, 2, -1 do
         "D-pad returns through filter menu option " .. index)
 end
 pad:Activate()
-assert(catalog.hideUnlearned, "gamepad selects an independent menu toggle")
+assert(catalog.hideUnlearned and menuOption("toggle", "hideUnlearned").selectionMark:IsShown(),
+    "gamepad selection updates the checkbox mark")
 pad:Back()
-assert(not catalog.filterMenu:IsShown() and pad:GetFocusedControl() == catalog.filterButton,
+assert(not catalog.filterMenu:IsShown() and catalog.filterArrow.texture == arrowDown
+    and pad:GetFocusedControl() == catalog.filterButton,
     "gamepad Back closes the menu and restores its anchor")
 pad:Move("down")
 assert(pad:GetFocusedControl().fpCatalogIndex == 1,
