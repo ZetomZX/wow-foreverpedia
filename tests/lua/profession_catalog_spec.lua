@@ -12,7 +12,11 @@ local frameMethods = {
         if self.scripts.OnTextChanged then self.scripts.OnTextChanged(self) end
     end,
     GetText = function(self) return self.text or "" end,
-    SetPoint = function(self, ...) self.point = { ... } end,
+    SetPoint = function(self, ...)
+        self.point = { ... }
+        self.points = self.points or {}
+        self.points[self.point[1]] = self.point
+    end,
     SetTexture = function(self, texture) self.texture = texture end,
     SetTexCoord = function(self, ...) self.texCoords = { ... } end,
     SetRotation = function(self, radians) self.rotation = radians end,
@@ -268,8 +272,15 @@ end
 assert(itemsTab.label:GetText() == "Items" and professionsTab.label:GetText() == "Professions")
 assert(itemsTab.ribbon.texCoords[1] == 0.5 and professionsTab.ribbon.texCoords[1] == 0)
 assert(itemsTab.point[2] == -2 and professionsTab.point[2] == 0
-    and catalog.rail.point[4] + catalog.rail:GetWidth() == 88,
-    "the selected tab pulls left and the resting click area ends at the panel")
+    and catalog.rail.point[4] == 12 and catalog.rail.point[4] + catalog.rail:GetWidth() == 62,
+    "the selected tab pulls left and the resting click area ends at the shifted panel")
+assert(catalog.root.points.TOPLEFT[4] == 62 and ui.frame.header.points.TOPLEFT[2] == 62,
+    "the catalog and item panels start at the same left edge")
+assert(ui.frame.tabBar.points.TOPLEFT[2] == ui.frame.header
+    and ui.frame.listPanel.points.TOPLEFT[2] == ui.frame.tabBar,
+    "the item tabs and list follow the shifted header")
+assert(catalog.root.points.BOTTOMRIGHT[4] == -20 and ui.frame.header.points.TOPRIGHT[2] == -20,
+    "the right edge of both panels stays fixed")
 itemsTab:GetScript("OnEnter")(itemsTab)
 assert(GameTooltip:IsShown() and GameTooltip:GetText() == "Items")
 itemsTab:GetScript("OnLeave")(itemsTab)

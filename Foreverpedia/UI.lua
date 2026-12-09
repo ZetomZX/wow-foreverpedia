@@ -218,7 +218,7 @@ function UI:UpdateTopNotices()
 
     frame.header:ClearAllPoints()
     local headerOffset = -54 - noticeIndex * 18
-    frame.header:SetPoint("TOPLEFT", 88, headerOffset)
+    frame.header:SetPoint("TOPLEFT", ns.ProfessionCatalog.contentLeft, headerOffset)
     frame.header:SetPoint("TOPRIGHT", -20, headerOffset)
     if ns.ProfessionCatalog then
         ns.ProfessionCatalog:SetTopOffset(headerOffset)
@@ -505,7 +505,7 @@ function UI:CreateFrame()
     updateHint:Hide()
 
     local header = CreateFrame("Frame", nil, frame, "BackdropTemplate")
-    header:SetPoint("TOPLEFT", 20, -54)
+    header:SetPoint("TOPLEFT", ns.ProfessionCatalog.contentLeft, -54)
     header:SetPoint("TOPRIGHT", -20, -54)
     header:SetHeight(82)
     setBackdrop(header, COLORS.panel)
