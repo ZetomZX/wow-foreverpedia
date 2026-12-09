@@ -1,0 +1,2 @@
+# Preserve the bytes of the upstream CSV exports used for release checksums.
+vendor/wago/1.60.1.71346/*.csv -text whitespace=cr-at-eol

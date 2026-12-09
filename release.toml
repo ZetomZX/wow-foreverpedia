@@ -1,10 +1,10 @@
 [release]
-bundle_version = "0.9.6"
-core_version = "0.9.6"
-data_version = "0.9.5"
+bundle_version = "1.0.0"
+core_version = "1.0.0"
+data_version = "0.10.0"
 minimum_data_version = "0.9.1"
 interface = 16001
 data_schema = 3
-client_build = "1.60.1.71139"
+client_build = "1.60.1.71346"
 questiedb_version = "1.1.6"
 

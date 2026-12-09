@@ -2,8 +2,8 @@ local addonName, Data = ...
 
 Data.manifest = {
     schema = 3,
-    version = "0.9.5",
-    clientBuild = "1.60.1.71139",
+    version = "0.10.0",
+    clientBuild = "1.60.1.71346",
 }
 
 -- The game creates a separate namespace table for every addon. Expose this
