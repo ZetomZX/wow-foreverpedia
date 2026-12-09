@@ -105,7 +105,7 @@ try {
                     $top = @(20, 166)[$tab]
                     $height = @(132, 160)[$tab]
                     $active = $column % 2 -eq $tab
-                    $left = if ($active) { $rail - 5 } else { $rail }
+                    $left = if ($active) { $rail - 2 } else { $rail }
                     $sourceX = if ($active) { 64 } else { 0 }
                     $color = if ($active) { [Drawing.Color]::FromArgb(242, 184, 69) }
                         else { [Drawing.Color]::FromArgb(179, 168, 145) }

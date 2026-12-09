@@ -7,10 +7,12 @@ local setBackdrop = ns.Theme.SetBackdrop
 local FILTER_ARROW_UP = "Interface\\Buttons\\UI-ScrollBar-ScrollUpButton-Up"
 local FILTER_ARROW_DOWN = "Interface\\Buttons\\UI-ScrollBar-ScrollDownButton-Up"
 local SECTION_BOOKMARK_TEXTURE = "Interface\\AddOns\\Foreverpedia\\Media\\SectionBookmarks.tga"
+local SECTION_BOOKMARK_LEFT = 12
 local SECTION_BOOKMARK_WIDTH = 50
-local SECTION_BOOKMARK_ACTIVE_OFFSET = -5
+local SECTION_BOOKMARK_ACTIVE_OFFSET = -2
 
 local Catalog = {
+    contentLeft = SECTION_BOOKMARK_LEFT + SECTION_BOOKMARK_WIDTH,
     filter = "all",
     query = "",
     hideLearned = false,
@@ -448,11 +450,11 @@ end
 function Catalog:SetTopOffset(offset)
     if self.rail then
         self.rail:ClearAllPoints()
-        self.rail:SetPoint("TOPLEFT", self.parent, "TOPLEFT", 38, offset)
+        self.rail:SetPoint("TOPLEFT", self.parent, "TOPLEFT", SECTION_BOOKMARK_LEFT, offset)
     end
     if self.root then
         self.root:ClearAllPoints()
-        self.root:SetPoint("TOPLEFT", self.parent, "TOPLEFT", 88, offset)
+        self.root:SetPoint("TOPLEFT", self.parent, "TOPLEFT", self.contentLeft, offset)
         self.root:SetPoint("BOTTOMRIGHT", self.parent, "BOTTOMRIGHT", -20, 42)
     end
 end
