@@ -136,4 +136,43 @@ assert(upgraded.DataProvider:ObserveRecipeLearnedStatus(9001, false))
 guid = "Player-1-00000001"
 assert(upgraded.DataProvider:GetRecipeLearnedStatus(9001) == "learned", "another character cannot overwrite it")
 
+namespace.RecipeData.ingredients = { [4508] = {}, [1244645] = {}, [7183] = {} }
+ForeverpediaDB.recipeTrainers[1244645] = { [77] = { name = "Old name match", requiredSkillRank = 50 } }
+assert(not namespace.Storage:GetRecipeTrainers(1244645), "legacy name-only evidence is ignored")
+UnitGUID = function(unit)
+    if unit == "npc" then return "Creature-0-0-0-0-77-0000000000" end
+    if unit == "player" then return guid end
+end
+strsplit = function(_, value)
+    local parts = {}
+    for part in value:gmatch("[^-]+") do parts[#parts + 1] = part end
+    return unpack(parts)
+end
+UnitName = function() return "Fixture trainer" end
+GetNumTrainerServices = function() return 5 end
+GetTrainerServiceInfo = function() error("service names must not be used to identify a spell") end
+GetTrainerServiceCost = function() return 100 end
+GetTrainerServiceSkillReq = function(index)
+    if index == 1 then return "Alchemy", 35, false end
+end
+Enum = { TooltipDataType = { Spell = 1, Item = 0 } }
+local trainerTooltips = {
+    { type = 1, id = 4508 },
+    { type = 0, id = 1244645 },
+    { type = 1 },
+    { type = 1, id = 7183 },
+    { type = 1, id = 9999 },
+}
+C_TooltipInfo = { GetTrainerService = function(index) return trainerTooltips[index] end }
+fire("TRAINER_SHOW")
+local actualTrainer = namespace.Storage:GetRecipeTrainers(4508)[77]
+assert(actualTrainer.recipeID == 4508 and actualTrainer.name == "Fixture trainer"
+    and actualTrainer.requiredSkillRank == 35 and actualTrainer.requiredProfessionName == "Alchemy"
+    and actualTrainer.clientBuild == "70938")
+assert(namespace.Storage:GetRecipeTrainers(7183)[77].requiredSkillRank == nil)
+assert(not namespace.Storage:GetRecipeTrainers(1244645),
+    "neither an item tooltip nor an old name match confirms the same-name variant")
+assert(not namespace.Storage:GetRecipeTrainers(9999), "an unrelated spell cannot add a recipe source")
+assert(namespace.ObservationCollector:ScanTrainer() == 0, "an unchanged visit does not refresh the UI")
+
 print("Recipe observation runtime spec: OK")

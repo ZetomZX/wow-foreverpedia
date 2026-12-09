@@ -147,7 +147,16 @@ function Storage:GetObservation(itemID, create)
 end
 
 function Storage:GetRecipeTrainers(recipeID)
-    return database().recipeTrainers[recipeID]
+    local records = database().recipeTrainers[recipeID]
+    local verified
+    for npcID, trainer in pairs(records or {}) do
+        -- Earlier versions inferred the recipe ID from the trainer's localized text.
+        if trainer.recipeID == recipeID then
+            verified = verified or {}
+            verified[npcID] = trainer
+        end
+    end
+    return verified
 end
 
 function Storage:GetVendorPrice(itemID, npcID)
@@ -195,8 +204,15 @@ function Storage:SaveVendorPrice(itemID, npcID, price, stack, zone)
 end
 
 function Storage:SaveTrainer(recipeID, npcID, trainer)
-    if not recipeID or not npcID then return end
+    if not recipeID or not npcID or trainer.recipeID ~= recipeID then return false end
     local trainers = database().recipeTrainers
     trainers[recipeID] = trainers[recipeID] or {}
+    local current = trainers[recipeID][npcID]
+    if current and current.recipeID == trainer.recipeID and current.name == trainer.name
+            and current.clientBuild == trainer.clientBuild and current.zone == trainer.zone
+            and current.price == trainer.price
+            and current.requiredSkillRank == trainer.requiredSkillRank
+            and current.requiredProfessionName == trainer.requiredProfessionName then return false end
     trainers[recipeID][npcID] = trainer
+    return true
 end

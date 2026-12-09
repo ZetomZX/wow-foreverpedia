@@ -427,6 +427,28 @@ assert(factsFor(503).known and factsFor(503).recipe_quest,
 local classicTrainer = provider:GetCatalogRecipeLearningSources(504)
 assert(#classicTrainer == 1 and classicTrainer[1].kind == "trainer" and classicTrainer[1].historical)
 assert(factsFor(504).known, "a Classic Era trainer is a source even without a live observation")
+data.automaticLearning = { [200] = true }
+data.requirements[202] = { 197, 15, 3 }
+data.requirements[203] = { 197, 1, 3 }
+assert(namespace.Storage:SaveTrainer(200, 11, { recipeID = 200, requiredSkillRank = 25,
+    requiredProfessionName = "Tailoring" }))
+assert(namespace.Storage:SaveTrainer(202, 11, { recipeID = 202, requiredSkillRank = 35,
+    requiredProfessionName = "Tailoring" }))
+for _, profession in ipairs(provider:GetProfessionCatalog()) do
+    if profession.professionID == 197 then
+        for _, recipe in ipairs(profession.recipes) do recipes[recipe.recipeID] = recipe end
+    end
+end
+assert(recipes[200].learningKind == "automatic" and recipes[200].acquisitionTypes.automatic
+    and recipes[200].acquisitionTypes.trainer and recipes[200].acquisitionTypes.recipe_item)
+assert(recipes[200].requiredSkillRank == 75, "a visit must not override an exact teaching-item requirement")
+assert(recipes[202].requiredSkillRank == 35 and recipes[202].requirementSource == 4,
+    "the exact observed trainer can replace an unqualified older DB2 requirement")
+assert(not recipes[203].requiredSkillRank)
+local mixed = {}
+for _, source in ipairs(provider:GetCatalogRecipeLearningSources(200)) do mixed[source.kind] = source end
+assert(mixed.automatic and mixed.recipe_vendor and mixed.trainer.observed
+    and not mixed.trainer.historical and mixed.trainer.requiredSkillRank == 25)
 assert(not factsFor(203).known, "an empty source list is unknown")
 local placeholder = provider:GetCatalogRecipeLearningSources(507)
 assert(#placeholder == 1 and placeholder[1].kind == "recipe_unknown")

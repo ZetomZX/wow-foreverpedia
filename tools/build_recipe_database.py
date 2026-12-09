@@ -26,6 +26,8 @@ CMANGOS_PATH = ROOT / "vendor" / "cmangos" / "ClassicDB_1_12_1_z2815.sql.gz"
 # Primary professions plus the Classic secondary crafting skills. Descendant
 # skill lines are mapped back to these roots through SkillLine.ParentSkillLineID.
 PROFESSION_ROOTS = {40, 129, 164, 165, 171, 182, 185, 186, 197, 202, 333, 356, 393}
+# SkillLineAbility DB2's AutomaticSkillRank method.
+AUTOMATIC_SKILL_RANK = 1
 
 
 def sha256(path: Path) -> str:
@@ -360,7 +362,7 @@ def recipe_item_requirements(
     return {spell: sorted(values) for spell, values in sorted(requirements.items())}
 
 
-def skill_line_requirements(
+def automatic_skill_requirements(
     source_dir: Path, recipe_spells: set[int]
 ) -> dict[int, list[tuple[int, int]]]:
     parents = {
@@ -380,37 +382,43 @@ def skill_line_requirements(
     requirements: dict[int, set[tuple[int, int]]] = defaultdict(set)
     for row in read_csv(source_dir / "SkillLineAbility.csv"):
         spell = int(row["Spell"] or 0)
+        if spell not in recipe_spells or int(row["AcquireMethod"] or 0) != AUTOMATIC_SKILL_RANK:
+            continue
         root = profession_root(int(row["SkillLine"] or 0))
-        rank = int(row["MinSkillLineRank"] or 0)
-        if spell in recipe_spells and root and rank > 0:
-            requirements[spell].add((root, rank))
+        if root:
+            requirements[spell].add((root, int(row["MinSkillLineRank"] or 0)))
     return {spell: sorted(values) for spell, values in sorted(requirements.items())}
 
 
 def build_recipe_requirements(
     source_dir: Path, cmangos_path: Path, recipe_spells: set[int],
     trainer_requirements: dict[int, list[tuple[int, int, int]]] | None = None,
+    automatic_requirements: dict[int, list[tuple[int, int]]] | None = None,
 ) -> dict[int, tuple[int, int, int]]:
     """Return spell -> (profession, required rank, provenance code).
 
-    Provenance codes are 1=teaching item, 2=trainer, 3=SkillLineAbility.
-    Teaching items take priority because many item-taught recipes have a
-    placeholder MinSkillLineRank of 1 in the client table.
+    Provenance codes are 1=teaching item, 2=historical trainer,
+    3=confirmed automatic skill-rank learning. The historical threshold
+    is only used when neither client source gives a requirement.
     """
     item_requirements = recipe_item_requirements(source_dir, recipe_spells)
     if trainer_requirements is None:
         _, trainer_requirements, _ = cmangos_trainer_data(cmangos_path, recipe_spells)
-    skill_requirements = skill_line_requirements(source_dir, recipe_spells)
+    if automatic_requirements is None:
+        automatic_requirements = automatic_skill_requirements(source_dir, recipe_spells)
     result: dict[int, tuple[int, int, int]] = {}
     for spell in sorted(recipe_spells):
         item_candidates = [(skill, rank) for skill, rank, _ in item_requirements.get(spell, [])]
         trainer_candidates = [
             (skill, rank) for skill, rank, _ in trainer_requirements.get(spell, [])
         ]
+        automatic_candidates = [
+            (skill, rank) for skill, rank in automatic_requirements.get(spell, []) if rank > 0
+        ]
         candidates, source = (
             (item_candidates, 1) if item_candidates
-            else (trainer_candidates, 2) if trainer_candidates
-            else (skill_requirements.get(spell, []), 3)
+            else (automatic_candidates, 3) if automatic_candidates
+            else (trainer_candidates, 2)
         )
         if candidates:
             skill, rank = max(candidates, key=lambda value: (value[1], value[0]))
@@ -430,11 +438,13 @@ def build_lua(
     requirements: dict[int, tuple[int, int, int]] | None = None,
     trainer_names: dict[int, tuple[str, str | None]] | None = None,
     class_abilities: dict[int, list[tuple[int, int, int, int]]] | None = None,
+    automatic_learning: set[int] | None = None,
 ) -> str:
     learning = learning or {}
     requirements = requirements or {}
     trainer_names = trainer_names or {}
     class_abilities = class_abilities or {}
+    automatic_learning = automatic_learning or set()
     relation_count = sum(len(recipes) for recipes in reagent_index.values())
     combined_hash = hashlib.sha256(
         "".join(f"{key}:{hashes[key]}\n" for key in sorted(hashes)).encode()
@@ -453,6 +463,7 @@ def build_lua(
         f"        reagentCount = {len(reagent_index)},",
         f"        relationCount = {relation_count},",
         f"        requirementCount = {len(requirements)},",
+        f"        automaticLearningCount = {len(automatic_learning)},",
         "    },",
         "    professions = {",
     ]
@@ -472,6 +483,9 @@ def build_lua(
         trainers = ",".join("{%d,%d}" % value for value in sources["trainers"])
         items = ",".join("{%d,%d,%d}" % value for value in sources["items"])
         lines.append(f"        [{spell_id}] = {{trainers={{{trainers}}},items={{{items}}}}},")
+    lines.extend(["    },", "    automaticLearning = {"])
+    for spell_id in sorted(automatic_learning):
+        lines.append(f"        [{spell_id}] = true,")
     lines.extend(["    },", "    requirements = {"])
     for spell_id, requirement in sorted(requirements.items()):
         lines.append("        [%d] = {%d,%d,%d}," % (spell_id, *requirement))
@@ -528,16 +542,18 @@ def generate(
     learning = build_learning_sources(
         source_dir, cmangos_path, recipe_spells, trainers=trainers
     )
+    automatic_requirements = automatic_skill_requirements(source_dir, recipe_spells)
     requirements = build_recipe_requirements(
         source_dir, cmangos_path, recipe_spells,
         trainer_requirements=trainer_requirements,
+        automatic_requirements=automatic_requirements,
     )
     hashes = client_manifest(source_dir)
     output_path.parent.mkdir(parents=True, exist_ok=True)
     output_path.write_text(
         build_lua(
             index, professions, hashes, learning, requirements, trainer_names,
-            class_abilities,
+            class_abilities, automatic_learning=set(automatic_requirements),
         ),
         encoding="utf-8", newline="\n"
     )

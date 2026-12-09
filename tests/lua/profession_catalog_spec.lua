@@ -295,6 +295,8 @@ assert(namespace.L("catalog_skill") == "Навык" and namespace.L("catalog_ski
     and namespace.L("catalog_skill_max") == "Макс." and namespace.L("catalog_filters") == "Фильтры")
 assert(namespace.L("catalog_items_tab") == "Предметы"
     and namespace.L("catalog_professions_tab") == "Профессии")
+assert(namespace.L("catalog_source_automatic") == "Изучается автоматически")
+assert(namespace.L("catalog_skill_unknown_short") == "Навык неизвестен")
 ForeverpediaDB = savedDB
 catalog.recipePanel:SetHeight(465)
 catalog:Layout()
@@ -550,7 +552,7 @@ for index = 1, catalog.detailContent.usedLines do
 end
 local combined = table.concat(detailText, "\n")
 assert(combined:find("Unknown result", 1, true))
-assert(combined:find("Required Tailoring skill is unknown", 1, true))
+assert(combined:find("Skill unknown", 1, true))
 assert(combined:find("The learning source is unknown.", 1, true))
 assert(not combined:find("×?", 1, true),
     "unknown output quantity is omitted from details")
@@ -585,5 +587,28 @@ assert(ui.section == "professions" and not ui.currentItemID,
 assert(catalog.selectedRecipeID == 214 and catalog.query == "cloth")
 assert(catalog.sourceZoneExpanded[expandedKey],
     "Back from a catalog item preserves source-zone expansion")
+
+recipes[14].learningKind = "automatic"
+recipes[14].acquisitionTypes.automatic = true
+table.insert(learningSources[214], { kind = "automatic" })
+recipes[14].catalogSourceFacts = nil
+catalog.filterButton:Click()
+local automaticOption = menuOption("acquisition", "automatic")
+assert(automaticOption.label:GetText() == "Automatic")
+automaticOption:Click()
+menuOption("toggle", "hideUnknownSource"):Click()
+catalog.filterButton:Click()
+assert(catalog.acquisitionFilter == "automatic" and #catalog.visibleRecipes == 1
+    and catalog.recipeRows[1].source:GetText() == "Learned automatically")
+assert(catalog.recipeRows[1].statusState == nil, "automatic learning alone does not add a learned frame")
+local automaticDetails = {}
+for index = 1, catalog.detailContent.usedLines do
+    automaticDetails[catalog.detailContent.lines[index]:GetText()] = true
+end
+assert(automaticDetails["Learned automatically"] and automaticDetails["Trainer: Trainer One  •  Trainer Zone"],
+    "automatic learning and the exact trainer remain visible together")
+catalog:SetActualSourceFilter("recipe_vendor")
+assert(#catalog.visibleRecipes == 1 and catalog.selectedRecipeID == 214,
+    "a mixed recipe also matches its actual item source")
 
 print("Profession catalog state and gamepad spec: OK")

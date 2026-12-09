@@ -193,58 +193,48 @@ function Collector:ScanQuestRewards()
     end
 end
 
-local trainerRecipes
-local function trainerRecipeIndex()
-    if trainerRecipes then
-        return trainerRecipes
-    end
-    trainerRecipes = {}
-    local seen = {}
-    for _, recipes in pairs(ns.RecipeData and ns.RecipeData.reagents or {}) do
-        for _, recipe in ipairs(recipes) do
-            local spellID, professionID = recipe[1], recipe[2]
-            if not seen[spellID] then
-                seen[spellID] = true
-                local info = C_Spell and C_Spell.GetSpellInfo and C_Spell.GetSpellInfo(spellID)
-                local name = info and info.name or (GetSpellInfo and GetSpellInfo(spellID))
-                local profession = ns.RecipeData.professions[professionID]
-                if name and profession then
-                    trainerRecipes[profession] = trainerRecipes[profession] or {}
-                    trainerRecipes[profession][name] = trainerRecipes[profession][name] or spellID
-                end
-            end
-        end
-    end
-    return trainerRecipes
-end
-
-function Collector:ScanTrainer()
-    if not (GetNumTrainerServices and GetTrainerServiceInfo and GetTrainerServiceSkillReq) then
-        return
-    end
-    local _, npcID = entityFromGUID(UnitGUID and UnitGUID("npc"))
-    if not npcID then return end
-    local index = trainerRecipeIndex()
-    for service = 1, GetNumTrainerServices() do
-        local recipeName = GetTrainerServiceInfo(service)
-        local professionName = GetTrainerServiceSkillReq(service)
-        local spellID = professionName and recipeName and index[professionName]
-            and index[professionName][recipeName]
-        if spellID then
-            ns.Storage:SaveTrainer(spellID, npcID, {
-                name = UnitName and UnitName("npc") or npcName(npcID),
-                zone = currentZone(),
-                price = GetTrainerServiceCost and GetTrainerServiceCost(service) or nil,
-            })
-        end
-    end
-end
-
 local function call(functionValue, ...)
     if type(functionValue) ~= "function" then return nil end
     local ok, first, second, third = pcall(functionValue, ...)
     if not ok then return nil end
     return first, second, third
+end
+
+function Collector:ScanTrainer()
+    local getServiceTooltip = C_TooltipInfo and C_TooltipInfo.GetTrainerService
+    local spellType = Enum and Enum.TooltipDataType and Enum.TooltipDataType.Spell
+    if not (getServiceTooltip and spellType) then return 0 end
+    local guid = call(UnitGUID, "npc")
+    if issecretvalue and issecretvalue(guid) then return 0 end
+    local entityType, npcID = entityFromGUID(guid)
+    if entityType ~= "Creature" or not npcID then return 0 end
+
+    local ingredients = ns.RecipeData and ns.RecipeData.ingredients or {}
+    local changes = 0
+    local clientBuild = GetBuildInfo and select(2, GetBuildInfo()) or nil
+    for service = 1, call(GetNumTrainerServices) or 0 do
+        local tooltip = call(getServiceTooltip, service)
+        local spellID
+        if type(tooltip) == "table" and not (issecretvalue and issecretvalue(tooltip.type))
+                and tooltip.type == spellType then spellID = tooltip.id end
+        if type(spellID) == "number" and not (issecretvalue and issecretvalue(spellID))
+                and (ingredients[spellID] or ns.Storage:GetObservedRecipe(spellID)) then
+            local professionName, rank = call(GetTrainerServiceSkillReq, service)
+            local hasRequirement = not (issecretvalue and (issecretvalue(professionName) or issecretvalue(rank)))
+                and type(professionName) == "string" and professionName ~= "" and type(rank) == "number" and rank > 0
+            local saved = ns.Storage:SaveTrainer(spellID, npcID, {
+                recipeID = spellID,
+                clientBuild = clientBuild,
+                name = UnitName and UnitName("npc") or npcName(npcID),
+                zone = currentZone(),
+                price = call(GetTrainerServiceCost, service),
+                requiredSkillRank = hasRequirement and rank or nil,
+                requiredProfessionName = hasRequirement and professionName or nil,
+            })
+            if saved then changes = changes + 1 end
+        end
+    end
+    return changes
 end
 
 local function baseProfession(skillLineID, parentSkillLineID)
@@ -375,6 +365,10 @@ local function refreshRecipeView()
     end
 end
 
+local function updateTrainers()
+    if Collector:ScanTrainer() > 0 then refreshRecipeView() end
+end
+
 local function queueRecipeScan()
     if Collector.recipeScanPending then return end
     Collector.recipeScanPending = true
@@ -413,8 +407,8 @@ local EVENT_HANDLERS = {
         Collector:ScanQuestUses(questID)
     end,
     QUEST_COMPLETE = function() Collector:ScanQuestRewards() end,
-    TRAINER_SHOW = function() Collector:ScanTrainer() end,
-    TRAINER_UPDATE = function() Collector:ScanTrainer() end,
+    TRAINER_SHOW = updateTrainers,
+    TRAINER_UPDATE = updateTrainers,
     TRADE_SKILL_SHOW = function()
         recipeWindowOpen = true
         if Collector:ScanRecipeLearnedStatuses() > 0 then refreshRecipeView() end
