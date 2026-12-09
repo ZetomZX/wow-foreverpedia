@@ -267,7 +267,7 @@ for _, tab in ipairs({ itemsTab, professionsTab }) do
 end
 assert(itemsTab.label:GetText() == "Items" and professionsTab.label:GetText() == "Professions")
 assert(itemsTab.ribbon.texCoords[1] == 0.5 and professionsTab.ribbon.texCoords[1] == 0)
-assert(itemsTab.point[2] == -5 and professionsTab.point[2] == 0
+assert(itemsTab.point[2] == -2 and professionsTab.point[2] == 0
     and catalog.rail.point[4] + catalog.rail:GetWidth() == 88,
     "the selected tab pulls left and the resting click area ends at the panel")
 itemsTab:GetScript("OnEnter")(itemsTab)
@@ -280,7 +280,7 @@ ui.expandedGroups.example = true
 catalog.sectionButtons.professions:Click()
 assert(ui.section == "professions" and not ui.frame.searchBox:IsShown())
 assert(professionsTab.ribbon.texCoords[1] == 0.5 and itemsTab.ribbon.texCoords[1] == 0
-    and professionsTab.point[2] == -5 and itemsTab.point[2] == 0
+    and professionsTab.point[2] == -2 and itemsTab.point[2] == 0
     and professionsTab.icon.vertexColor[1] == namespace.Theme.colors.gold[1]
     and itemsTab.icon.vertexColor[1] == namespace.Theme.colors.muted[1],
     "switching sections moves the gold ribbon left and changes the icon tints")

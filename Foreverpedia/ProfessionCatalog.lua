@@ -8,7 +8,7 @@ local FILTER_ARROW_UP = "Interface\\Buttons\\UI-ScrollBar-ScrollUpButton-Up"
 local FILTER_ARROW_DOWN = "Interface\\Buttons\\UI-ScrollBar-ScrollDownButton-Up"
 local SECTION_BOOKMARK_TEXTURE = "Interface\\AddOns\\Foreverpedia\\Media\\SectionBookmarks.tga"
 local SECTION_BOOKMARK_WIDTH = 50
-local SECTION_BOOKMARK_ACTIVE_OFFSET = -5
+local SECTION_BOOKMARK_ACTIVE_OFFSET = -2
 
 local Catalog = {
     filter = "all",
