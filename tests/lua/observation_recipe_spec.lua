@@ -11,8 +11,18 @@ end
 
 GetBuildInfo = function() return "1.60.1", "70938", nil, 16001 end
 time = function() return 123456 end
+local guid = "Player-1-00000001"
+UnitGUID = function(unit) if unit == "player" then return guid end end
+local ready, changing, linked, npcCrafting = true, false, false, false
+local learned = { [9001] = true, [9002] = false }
 C_TradeSkillUI = {
     GetAllRecipeIDs = function() return { 9001 } end,
+    GetFilteredRecipeIDs = function() return { 9001, 9002, 9003 } end,
+    IsTradeSkillReady = function() return ready end,
+    IsDataSourceChanging = function() return changing end,
+    IsTradeSkillLinked = function() return linked end,
+    IsNPCCrafting = function() return npcCrafting end,
+    GetRecipeInfo = function(recipeID) return { learned = learned[recipeID] } end,
     GetRecipeOutputItemData = function(recipeID)
         assert(recipeID == 9001)
         return { itemID = 300, quantity = 2 }
@@ -32,29 +42,98 @@ C_TradeSkillUI = {
     end,
 }
 
-local saved
-local namespace = {
-    Config = { fishingObservationWindow = 8 },
-    RecipeData = { professions = { [185] = "Cooking" }, requirements = {} },
-    Storage = {
-        SaveObservedRecipe = function(_, recipeID, recipe)
-            saved = { id = recipeID, recipe = recipe }
-            return true
-        end,
-    },
-}
-namespace.L = function(key) return key end
+local function load(module, namespace)
+    assert(loadfile(root .. "/Foreverpedia/" .. module .. ".lua"))("Foreverpedia", namespace)
+end
+local namespace = { RecipeData = { professions = { [185] = "Cooking" }, requirements = {} } }
+for _, module in ipairs({ "Config", "Util", "Localization", "Storage", "Provider", "ObservationCollector" }) do
+    load(module, namespace)
+end
 
-assert(loadfile(root .. "/Foreverpedia/ObservationCollector.lua"))("Foreverpedia", namespace)
 assert(frame.events.TRADE_SKILL_LIST_UPDATE)
 assert(namespace.ObservationCollector:ScanRecipes() == 1)
-assert(saved.id == 9001)
-assert(saved.recipe.professionID == 185)
-assert(saved.recipe.outputItemID == 300)
-assert(saved.recipe.outputQuantity == 2)
-assert(saved.recipe.ingredients[1][1] == 100)
-assert(saved.recipe.ingredients[1][2] == 3)
-assert(saved.recipe.clientBuild == "70938")
-assert(saved.recipe.observedAt == 123456)
+local recipe = namespace.Storage:GetObservedRecipe(9001)
+assert(recipe.professionID == 185)
+assert(recipe.outputItemID == 300)
+assert(recipe.outputQuantity == 2)
+assert(recipe.ingredients[1][1] == 100)
+assert(recipe.ingredients[1][2] == 3)
+assert(recipe.clientBuild == "70938")
+assert(recipe.observedAt == 123456)
+
+local refreshes = 0
+namespace.UI = {
+    frame = { IsShown = function() return true end },
+    Render = function() refreshes = refreshes + 1 end,
+}
+local pending
+C_Timer = { After = function(_, callback) pending = callback end }
+local function fire(event, ...)
+    assert(frame.events[event], event .. " must be registered")
+    frame.scripts.OnEvent(frame, event, ...)
+end
+local function flushScan()
+    assert(pending, "expected a deferred scan")
+    local callback = pending
+    pending = nil
+    callback()
+end
+local provider = namespace.DataProvider
+assert(provider:GetRecipeLearnedStatus(9001) == "unknown")
+fire("TRADE_SKILL_SHOW")
+assert(provider:GetRecipeLearnedStatus(9001) == "learned" and refreshes == 1)
+assert(provider:GetRecipeLearnedStatus(9002) == "unknown", "prefer unfiltered enumeration when available")
+flushScan()
+
+fire("TRADE_SKILL_CLOSE")
+C_TradeSkillUI.GetAllRecipeIDs = nil
+learned[9001] = false
+fire("TRADE_SKILL_SHOW")
+assert(provider:GetRecipeLearnedStatus(9001) == "unlearned", "reopening replaces a stale learned status")
+assert(provider:GetRecipeLearnedStatus(9002) == "unlearned", "filtered enumeration works on Forever")
+assert(provider:GetRecipeLearnedStatus(9003) == "unknown", "missing status is not unlearned")
+flushScan()
+
+fire("TRADE_SKILL_CLOSE")
+ready, changing, learned[9001] = false, true, true
+fire("TRADE_SKILL_SHOW")
+flushScan()
+assert(provider:GetRecipeLearnedStatus(9001) == "unlearned", "ignore loading data")
+ready, changing = true, false
+fire("TRADE_SKILL_DATA_SOURCE_CHANGED")
+flushScan()
+assert(provider:GetRecipeLearnedStatus(9001) == "learned", "refresh once the profession data arrives")
+
+learned[9001] = false
+for _, context in ipairs({ "linked", "npc" }) do
+    linked, npcCrafting = context == "linked", context == "npc"
+    fire("TRADE_SKILL_SHOW")
+    flushScan()
+    assert(provider:GetRecipeLearnedStatus(9001) == "learned", "ignore " .. context .. " data")
+end
+linked, npcCrafting = false, false
+fire("TRADE_SKILL_LIST_UPDATE")
+fire("TRADE_SKILL_CLOSE")
+flushScan()
+assert(provider:GetRecipeLearnedStatus(9001) == "learned", "closing skips an outstanding status scan")
+learned[9001] = nil
+fire("TRADE_SKILL_SHOW")
+flushScan()
+assert(provider:GetRecipeLearnedStatus(9001) == "learned", "missing information preserves saved status")
+fire("NEW_RECIPE_LEARNED", 9003)
+assert(provider:GetRecipeLearnedStatus(9003) == "learned", "the learn event works without the recipe list")
+
+-- Reload the modules over the same SavedVariables, like an addon update.
+local upgraded = {}
+for _, module in ipairs({ "Config", "Util", "Localization", "Storage", "Provider" }) do load(module, upgraded) end
+upgraded.Storage:Initialize()
+assert(upgraded.DataProvider:GetRecipeLearnedStatus(9001) == "learned")
+assert(upgraded.DataProvider:GetRecipeLearnedStatus(9002) == "unlearned")
+assert(upgraded.DataProvider:GetRecipeLearnedStatus(9003) == "learned")
+guid = "Player-1-00000002"
+assert(upgraded.DataProvider:GetRecipeLearnedStatus(9001) == "unknown")
+assert(upgraded.DataProvider:ObserveRecipeLearnedStatus(9001, false))
+guid = "Player-1-00000001"
+assert(upgraded.DataProvider:GetRecipeLearnedStatus(9001) == "learned", "another character cannot overwrite it")
 
 print("Recipe observation runtime spec: OK")

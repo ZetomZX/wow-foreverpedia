@@ -37,6 +37,8 @@ and the project uses semantic version numbers for public releases.
 ### Fixed
 
 - Replaced missing filter arrow and selection glyphs with built-in game textures.
+- Refreshed learned recipe status when opening a profession and saved it per
+  character across addon updates.
 
 ## [0.9.6] - 2026-11-26
 

@@ -173,6 +173,15 @@ older static snapshot and add recipes absent from that snapshot. The runtime
 build is compared with the recipe-data build at login; a mismatch is reported
 instead of silently presenting the snapshot as current.
 
+Learned status is stored separately in `ForeverpediaDB.recipeStatusesByCharacter`,
+keyed by character GUID and recipe ID. The cache keeps the last explicit learned
+or unlearned result across logins and addon updates. Opening an owned profession
+rescans it when the data is ready, and recipe-list and source refreshes catch
+data that loads afterward. A newly learned recipe also updates immediately.
+Linked, guild, and NPC views cannot overwrite the character's cache. Clients
+that expose only a filtered recipe list update the recipes currently returned
+by that list. Missing recipe information leaves any previous status intact.
+
 Class-ability uses are static client facts rather than per-character
 observations. The provider expands class masks into ordinary `uses` relations;
 the UI groups them by localized class and collapses spell ranks that share the

@@ -26,6 +26,17 @@ local Provider = {
 }
 ns.DataProvider = Provider
 
+function Provider:GetRecipeLearnedStatus(recipeID)
+    local learned = ns.Storage:GetRecipeLearnedStatus(recipeID)
+    if learned == true then return "learned" end
+    if learned == false then return "unlearned" end
+    return "unknown"
+end
+
+function Provider:ObserveRecipeLearnedStatus(recipeID, learned)
+    return ns.Storage:SaveRecipeLearnedStatus(recipeID, learned)
+end
+
 -- QuestieDB is optional. These locals are bound either to its full API or to
 -- compact read-only facades over Foreverpedia_Data during Initialize().
 local ItemDB, NpcDB, QuestDB, ObjectDB

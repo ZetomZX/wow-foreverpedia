@@ -57,9 +57,10 @@ local namespace = {}
 local function load(module)
     assert(loadfile(root .. "/Foreverpedia/" .. module .. ".lua"))("Foreverpedia", namespace)
 end
-for _, module in ipairs({ "Config", "Util", "Localization", "Theme", "Search" }) do load(module) end
+for _, module in ipairs({ "Config", "Util", "Localization", "Theme", "Storage", "Search" }) do load(module) end
 load("Provider")
 local realProvider = namespace.DataProvider
+UnitGUID = function(unit) if unit == "player" then return "Player-1-00000001" end end
 namespace.Settings = { CreateMinimapCheckButton = function() return CreateFrame() end }
 local recipes = {}
 for index = 1, 25 do

@@ -56,6 +56,33 @@ function Storage:GetObservedRecipes()
     return database().observedRecipes
 end
 
+local function playerRecipeStatuses(create)
+    local guid = UnitGUID and UnitGUID("player")
+    if (issecretvalue and issecretvalue(guid)) or type(guid) ~= "string" or guid == "" then return end
+    local store = database()
+    if create then
+        store.recipeStatusesByCharacter = store.recipeStatusesByCharacter or {}
+        store.recipeStatusesByCharacter[guid] = store.recipeStatusesByCharacter[guid] or {}
+    end
+    local characters = store.recipeStatusesByCharacter
+    return characters and characters[guid]
+end
+
+function Storage:GetRecipeLearnedStatus(recipeID)
+    local statuses = playerRecipeStatuses()
+    return statuses and statuses[recipeID]
+end
+
+function Storage:SaveRecipeLearnedStatus(recipeID, learned)
+    if issecretvalue and (issecretvalue(recipeID) or issecretvalue(learned)) then return false end
+    if type(recipeID) ~= "number" or recipeID <= 0 or recipeID % 1 ~= 0
+            or type(learned) ~= "boolean" then return false end
+    local statuses = playerRecipeStatuses(true)
+    if not statuses or statuses[recipeID] == learned then return false end
+    statuses[recipeID] = learned
+    return true
+end
+
 local function buildObservedRecipeIndex()
     if observedRecipeIndex then return observedRecipeIndex end
     observedRecipeIndex = { outputs = {}, reagents = {} }

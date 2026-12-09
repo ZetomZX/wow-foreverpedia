@@ -332,6 +332,55 @@ function Collector:ScanRecipes()
     return changed
 end
 
+local EXTERNAL_PROFESSION_CONTEXTS = {
+    "IsTradeSkillLinked", "IsTradeSkillGuild", "IsTradeSkillGuildMember", "IsNPCCrafting",
+}
+
+function Collector:ScanRecipeLearnedStatuses()
+    local ui = C_TradeSkillUI
+    if not (ui and ui.GetRecipeInfo) then return 0 end
+    if call(ui.IsDataSourceChanging) == true
+            or (ui.IsTradeSkillReady and call(ui.IsTradeSkillReady) ~= true) then
+        return 0
+    end
+    for _, name in ipairs(EXTERNAL_PROFESSION_CONTEXTS) do
+        if call(ui[name]) == true then return 0 end
+    end
+
+    local recipeIDs = call(ui.GetAllRecipeIDs)
+    if type(recipeIDs) ~= "table" or #recipeIDs == 0 then
+        recipeIDs = call(ui.GetFilteredRecipeIDs)
+    end
+    if type(recipeIDs) ~= "table" then return 0 end
+
+    local changed = 0
+    for _, recipeID in ipairs(recipeIDs) do
+        local info = call(ui.GetRecipeInfo, recipeID)
+        if type(info) == "table" and ns.DataProvider:ObserveRecipeLearnedStatus(recipeID, info.learned) then
+            changed = changed + 1
+        end
+    end
+    return changed
+end
+
+local recipeWindowOpen
+
+local function refreshRecipeView()
+    if ns.UI and ns.UI.frame and ns.UI.frame:IsShown() then ns.UI:Render() end
+end
+
+local function queueRecipeScan()
+    if Collector.recipeScanPending then return end
+    Collector.recipeScanPending = true
+    local function scan()
+        Collector.recipeScanPending = nil
+        local recipeChanges = Collector:ScanRecipes()
+        local statusChanges = recipeWindowOpen ~= false and Collector:ScanRecipeLearnedStatuses() or 0
+        if recipeChanges > 0 or statusChanges > 0 then refreshRecipeView() end
+    end
+    if C_Timer and C_Timer.After then C_Timer.After(1, scan) else scan() end
+end
+
 frame:RegisterEvent("LOOT_OPENED")
 frame:RegisterEvent("MERCHANT_SHOW")
 frame:RegisterEvent("QUEST_ACCEPTED")
@@ -339,6 +388,10 @@ frame:RegisterEvent("QUEST_COMPLETE")
 frame:RegisterEvent("TRAINER_SHOW")
 frame:RegisterEvent("TRAINER_UPDATE")
 pcall(frame.RegisterEvent, frame, "TRADE_SKILL_LIST_UPDATE")
+pcall(frame.RegisterEvent, frame, "TRADE_SKILL_SHOW")
+pcall(frame.RegisterEvent, frame, "TRADE_SKILL_CLOSE")
+pcall(frame.RegisterEvent, frame, "TRADE_SKILL_DATA_SOURCE_CHANGED")
+pcall(frame.RegisterEvent, frame, "NEW_RECIPE_LEARNED")
 frame:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
 local EVENT_HANDLERS = {
     UNIT_SPELLCAST_SUCCEEDED = function(...)
@@ -356,17 +409,16 @@ local EVENT_HANDLERS = {
     QUEST_COMPLETE = function() Collector:ScanQuestRewards() end,
     TRAINER_SHOW = function() Collector:ScanTrainer() end,
     TRAINER_UPDATE = function() Collector:ScanTrainer() end,
-    TRADE_SKILL_LIST_UPDATE = function()
-        if Collector.recipeScanPending then return end
-        Collector.recipeScanPending = true
-        local function scan()
-            Collector.recipeScanPending = nil
-            if Collector:ScanRecipes() > 0 and ns.UI and ns.UI.frame
-                    and ns.UI.frame:IsShown() then
-                ns.UI:Render()
-            end
-        end
-        if C_Timer and C_Timer.After then C_Timer.After(1, scan) else scan() end
+    TRADE_SKILL_SHOW = function()
+        recipeWindowOpen = true
+        if Collector:ScanRecipeLearnedStatuses() > 0 then refreshRecipeView() end
+        queueRecipeScan()
+    end,
+    TRADE_SKILL_CLOSE = function() recipeWindowOpen = false end,
+    TRADE_SKILL_LIST_UPDATE = queueRecipeScan,
+    TRADE_SKILL_DATA_SOURCE_CHANGED = queueRecipeScan,
+    NEW_RECIPE_LEARNED = function(recipeID)
+        if ns.DataProvider:ObserveRecipeLearnedStatus(recipeID, true) then refreshRecipeView() end
     end,
 }
 
