@@ -1,4 +1,4 @@
-local root, oldDataRoot = ...
+local root, oldDataRoot, generatedRecipeFile = ...
 local dataRoot = oldDataRoot or root
 local data, namespace = {}, {}
 
@@ -10,7 +10,8 @@ local names = { [4508] = "Малое бесцветное лечебное зе�
 C_Spell = { GetSpellInfo = function(id) return { name = names[id] or "Spell " .. id } end }
 
 for _, module in ipairs({ "Bootstrap", "Search", "Recipes", "Sources", "QuestieSnapshot" }) do
-    assert(loadfile(dataRoot .. "/Foreverpedia_Data/" .. module .. ".lua"))("Foreverpedia_Data", data)
+    local file = module == "Recipes" and generatedRecipeFile or dataRoot .. "/Foreverpedia_Data/" .. module .. ".lua"
+    assert(loadfile(file))("Foreverpedia_Data", data)
 end
 for _, module in ipairs({ "DataBridge", "Config", "Util", "Localization", "Theme", "Storage",
         "Search", "Provider", "ProfessionCatalog" }) do
@@ -27,7 +28,7 @@ local automaticIDs = { 1245246, 1245250, 7183 }
 for _, id in ipairs(automaticIDs) do
     local recipe = assert(recipes[id])
     local sources = provider:GetCatalogRecipeLearningSources(id)
-    if oldDataRoot then
+    if not data.RecipeData.automaticLearning then
         assert(not recipe.learningKind and not recipe.requiredSkillRank and #sources == 0,
             "old data has no explicit automatic flags and its generic ranks are ignored")
     else
@@ -43,7 +44,34 @@ for _, id in ipairs(automaticIDs) do
     end
 end
 
-for _, id in ipairs({ 1230564, 1249631, 1249630, 1249633, 2329, 1244645 }) do
+local unknownIDs = { 1244645 }
+if data.RecipeData.trainerObservations then
+    for id, rank in pairs({ [1230564] = 20, [1249631] = 120, [1249630] = 40, [1249633] = 40, [2329] = 15 }) do
+        local recipe = assert(recipes[id])
+        assert(recipe.learningKind == "trainer" and recipe.acquisitionTypes.trainer)
+        assert(recipe.requiredSkillRank == rank and recipe.requiredProfessionID == 171
+            and recipe.requirementSource == 5 and not recipe.requirementHistorical)
+    end
+    local trainers = {}
+    for _, source in ipairs(provider:GetCatalogRecipeLearningSources(1249630)) do
+        assert(source.kind == "trainer" and not source.historical)
+        assert(source.requiredSkillRank == 40 and source.provenance:find("EG Link", 1, true))
+        trainers[source.npcID] = source
+    end
+    assert(trainers[2132].observedBuild == "1.60.1.71346")
+    assert(trainers[3347].observedBuild == "1.60.1.71139")
+    catalog.hideUnknownSource, catalog.acquisitionFilter = true, "trainer"
+    catalog.minSkillText, catalog.maxSkillText = "40", "40"
+    assert(catalog:ValidateSkillRange() and catalog:RecipePassesFilters(recipes[1249630]))
+    catalog.hideUnknownSource, catalog.acquisitionFilter = false, "all"
+    catalog.minSkillText, catalog.maxSkillText = "", ""
+    catalog:ValidateSkillRange()
+else
+    for _, id in ipairs({ 1230564, 1249631, 1249630, 1249633, 2329 }) do
+        unknownIDs[#unknownIDs + 1] = id
+    end
+end
+for _, id in ipairs(unknownIDs) do
     local recipe = assert(recipes[id])
     assert(not recipe.learningKind and not recipe.requiredSkillRank and recipe.professionID == 171)
     assert(#provider:GetCatalogRecipeLearningSources(id) == 0, "source must be unknown for " .. id)
@@ -67,7 +95,12 @@ for _, source in ipairs(provider:GetCatalogRecipeLearningSources(4508)) do
     if source.kind == "recipe_quest" then quests[source.questID] = true end
 end
 assert(quests[429] and quests[91920] and quests[92110])
-assert(recipes[3276].requiredSkillRank == 40 and recipes[3276].requirementHistorical)
 local historical = provider:GetCatalogRecipeLearningSources(3276)
-assert(#historical > 0 and historical[1].kind == "trainer" and historical[1].historical)
-print(oldDataRoot and "Recipe learning legacy-data compatibility: OK" or "Pinned recipe learning data: OK")
+local hasHistorical
+for _, source in ipairs(historical) do
+    if source.kind == "trainer" and source.historical then hasHistorical = true end
+end
+assert(hasHistorical)
+assert(recipes[3276].requiredSkillRank == 40)
+assert(data.RecipeData.trainerObservations or recipes[3276].requirementHistorical)
+print("Pinned recipe learning data: OK")

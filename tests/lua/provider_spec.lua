@@ -423,6 +423,27 @@ local mixed = {}
 for _, source in ipairs(provider:GetCatalogRecipeLearningSources(200)) do mixed[source.kind] = source end
 assert(mixed.automatic and mixed.recipe_vendor and mixed.trainer.observed
     and not mixed.trainer.historical and mixed.trainer.requiredSkillRank == 25)
+assert(namespace.Storage:SaveTrainer(202, 11, { recipeID = 202, clientBuild = "71139",
+    requiredSkillRank = 35, requiredProfessionName = "Tailoring" }))
+data.trainerObservations = {
+    dumps = { { build = "1.60.1.71346" } },
+    recipes = { [202] = { { 11, 197, 50, 1 } }, [200] = { { 21, 197, 40, 1 } } },
+}
+local imported = provider:GetCatalogRecipeLearningSources(202)
+assert(#imported == 1 and imported[1].npcID == 11 and imported[1].requiredSkillRank == 50
+    and imported[1].observedBuild == "1.60.1.71346" and not imported[1].observed)
+assert(namespace.Storage:SaveTrainer(202, 11, { recipeID = 202, clientBuild = "71346",
+    requiredSkillRank = 45, requiredProfessionName = "Tailoring" }))
+local sameBuild = provider:GetCatalogRecipeLearningSources(202)
+assert(#sameBuild == 1 and sameBuild[1].observed and sameBuild[1].requiredSkillRank == 45)
+local methods = {}
+for _, source in ipairs(provider:GetCatalogRecipeLearningSources(200)) do
+    methods[source.kind] = true
+    if source.npcID == 21 and source.kind == "trainer" then
+        assert(source.observedBuild == "1.60.1.71346" and source.requiredSkillRank == 40)
+    end
+end
+assert(methods.automatic and methods.trainer and methods.recipe_vendor, "EG Link preserves other methods")
 assert(not factsFor(203).known, "an empty source list is unknown")
 local placeholder = provider:GetCatalogRecipeLearningSources(507)
 assert(#placeholder == 1 and placeholder[1].kind == "recipe_unknown")

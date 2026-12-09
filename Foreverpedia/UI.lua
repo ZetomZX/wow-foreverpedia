@@ -1321,6 +1321,7 @@ function UI:DetailLearningSource(source)
     if source.zone then text = text .. " • " .. source.zone end
     if source.historical then text = text .. " |cffb3a890(" .. L("classic_data") .. ")|r" end
     if source.observed then text = text .. " (" .. L("catalog_observed") .. ")" end
+    if source.kind == "trainer" and source.provenance then text = text .. " • " .. source.provenance end
     self:DetailLine(text, "GameFontHighlightSmall", COLORS.normal, 20, 3)
     self:DetailQuestMetadata(source, 30)
     for index, location in ipairs(source.locations or {}) do

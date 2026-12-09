@@ -89,7 +89,7 @@ Start from a clean `main` branch. If generated inputs changed, rebuild the
 affected databases before testing:
 
 ```powershell
-python tools/build_recipe_database.py
+python tools/build_recipe_database.py --fetch-trainers
 python tools/build_search_database.py
 python tools/build_source_database.py
 python tools/build_questie_snapshot.py
